@@ -1,0 +1,140 @@
+//! The map's iterators, in order. `plain/iter.rs` is the same code for cargo.
+
+#![dialect(Rust)]
+
+ghost { from Rattle.core.specs.Traits.Iterator use Lifted, YieldsFirst, YieldsFirstBy, YieldsLast, YieldsLastBy };
+
+use std::marker::Model;
+use std::slice;
+use std::vec;
+
+pub struct Iter<'a, K, V> {
+    entries: slice::Iter<'a, (K, V)>,
+}
+
+/// A contract sees the entries that are left, here and in `IntoIter`.
+impl<'a, K, V> Model for Iter<'a, K, V> {
+    ghost Value = { List (K × V) };
+    ghost Iter = { λ entries. entries };
+}
+
+pub struct IterMut<'a, K, V> {
+    entries: slice::IterMut<'a, (K, V)>,
+}
+
+pub struct IntoIter<K, V> {
+    entries: vec::IntoIter<(K, V)>,
+}
+
+impl<K, V> Model for IntoIter<K, V> {
+    ghost Value = { List (K × V) };
+    ghost IntoIter = { λ entries. entries };
+}
+
+impl<'a, K, V> Iter<'a, K, V> {
+    pub(crate) fn new(entries: &'a [(K, V)]) -> Iter<'a, K, V>
+        ensures { result ≡ entries.now }
+    {
+        Iter { entries: entries.iter() }
+    }
+}
+
+impl<'a, K, V> IterMut<'a, K, V> {
+    pub(crate) fn new(entries: &'a mut [(K, V)]) -> IterMut<'a, K, V> {
+        IterMut { entries: entries.iter_mut() }
+    }
+}
+
+impl<K, V> IntoIter<K, V> {
+    pub(crate) fn new(entries: Vec<(K, V)>) -> IntoIter<K, V>
+        ensures { result ≡ entries }
+    {
+        IntoIter { entries: entries.into_iter() }
+    }
+}
+
+impl<'a, K, V> Iterator for Iter<'a, K, V> {
+    type Item = (&'a K, &'a V);
+
+    ghost next_gives = { Lifted (YieldsFirstBy λ entry. (entry.0.now, entry.1.now)) };
+
+    fn next(&mut self) -> Option<(&'a K, &'a V)> {
+        match self.entries.next() {
+            Some(entry) => Some((&entry.0, &entry.1)),
+            None => None,
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.entries.size_hint()
+    }
+}
+
+impl<'a, K, V> DoubleEndedIterator for Iter<'a, K, V> {
+    ghost next_back_gives = { Lifted (YieldsLastBy λ entry. (entry.0.now, entry.1.now)) };
+
+    fn next_back(&mut self) -> Option<(&'a K, &'a V)> {
+        match self.entries.next_back() {
+            Some(entry) => Some((&entry.0, &entry.1)),
+            None => None,
+        }
+    }
+}
+
+impl<'a, K, V> ExactSizeIterator for Iter<'a, K, V> {}
+
+impl<'a, K, V> Clone for Iter<'a, K, V> {
+    fn clone(&self) -> Iter<'a, K, V> {
+        Iter { entries: self.entries.clone() }
+    }
+}
+
+impl<'a, K, V> Iterator for IterMut<'a, K, V> {
+    type Item = (&'a K, &'a mut V);
+
+    fn next(&mut self) -> Option<(&'a K, &'a mut V)> {
+        match self.entries.next() {
+            Some(entry) => Some((&entry.0, &mut entry.1)),
+            None => None,
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.entries.size_hint()
+    }
+}
+
+impl<'a, K, V> DoubleEndedIterator for IterMut<'a, K, V> {
+    fn next_back(&mut self) -> Option<(&'a K, &'a mut V)> {
+        match self.entries.next_back() {
+            Some(entry) => Some((&entry.0, &mut entry.1)),
+            None => None,
+        }
+    }
+}
+
+impl<'a, K, V> ExactSizeIterator for IterMut<'a, K, V> {}
+
+impl<K, V> Iterator for IntoIter<K, V> {
+    type Item = (K, V);
+
+    ghost next_gives = { Lifted YieldsFirst };
+
+    fn next(&mut self) -> Option<(K, V)> {
+        self.entries.next()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.entries.size_hint()
+    }
+}
+
+impl<K, V> DoubleEndedIterator for IntoIter<K, V> {
+    ghost next_back_gives = { Lifted YieldsLast };
+
+    fn next_back(&mut self) -> Option<(K, V)> {
+        self.entries.next_back()
+    }
+}
+
+impl<K, V> ExactSizeIterator for IntoIter<K, V> {}

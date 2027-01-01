@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# A client of the library's contracts. `bazel build` proves what it says.
+rattle_library(
+    name = "example",
+    deps = [
+        "//:rattle_indexmap",
+        "@rattle//library/std",
+    ],
+)

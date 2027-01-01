@@ -1,0 +1,36 @@
+-- The goals of `src/entry.rt`.
+from RattleGenerated.Prelude use ThisTarget
+
+mod Entries ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_indexmap.crate.needs use
+    entry-impl-OccupiedEntry-a-K-V-get-returns-goal, entry-impl-VacantEntry-a-K-V-insert-returns-goal
+from native.List use get_elem?, length, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌≡◌
+
+pub entry-impl-OccupiedEntry-a-K-V-get-returns {𝓁} : entry-impl-OccupiedEntry-a-K-V-get-returns-goal {𝓁}
+entry-impl-OccupiedEntry-a-K-V-get-returns generics known =
+    (known.element-value.value.0,
+      grind only (known.element-value.is, known.deref.ensures.value, known.fields_of-self.is, known.fields_of-self-map.is))
+
+pub at_end : {A : Type 0} (xs : List A) (x : A) → get_elem? (xs ++ [ x ]) (length xs) ≡ some x
+at_end [] x = refl
+at_end (y ∷ xs) x = at_end xs x
+
+pub set_end : {A : Type 0} (xs : List A) (x y : A) → set (xs ++ [ x ]) (length xs) y ≡ xs ++ [ y ]
+set_end [] x y = refl
+set_end (z ∷ xs) x y = ap (z ∷◌) (set_end xs x y)
+
+pub entry-impl-VacantEntry-a-K-V-insert-returns {𝓁} : entry-impl-VacantEntry-a-K-V-insert-returns-goal {𝓁}
+entry-impl-VacantEntry-a-K-V-insert-returns generics known =
+    let old = known.fields_of-self.map.old in
+    let pushed = known.push-position.ensures.value in
+    let entry : generics.K.Value × generics.V.Value = (known.fields_of-self.key, known.args.value) in
+    let is_entry : some known.element-value.value ≡ some entry =
+      grind only (known.element-value.is, known.deref_mut.ensures.before, known.fields_of-map.is, pushed, at_end old entry) in
+    let is_new : known.fields_of-self.map.new ≡ old ++ [ (known.fields_of-self.key, known.borrow-deref_mut-2.new) ] =
+      grind only (known.end-map, known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after,
+        known.fields_of-map.is, pushed, is_entry, set_end old entry (known.fields_of-self.key, known.borrow-deref_mut-2.new)) in
+    (record { lower = grind only (is_new, known.fields_of-self.is) }, grind only is_entry)

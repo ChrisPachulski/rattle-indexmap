@@ -4,6 +4,7 @@ rattle_binary(
     name = "bench_indexmap",
     o3 = True,
     proved = False,
+    whole_program = True,
     deps = [
         "//:rattle_indexmap",
         "@rattle//library/std",

@@ -1,0 +1,468 @@
+-- What a change of the table does to its chains.
+from Rattle.rattle_indexmap.types use table-Link as Link, table-Node as Node
+from Rattle.rattle_indexmap.specs use
+    AreLinked, IsLast, IsLinked, end_of_chain, hashes, home, link, lowered, next_at, tag, without
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, length, ◌≡◌, ◌≢◌
+from native.List use drop, elements, get_or, get_or-map_of_lt, get_or-set-ne, get_or-set_same, length-map, lengths, map-set, set, set-get_or, take
+from native.Nat use eq-or-lt_of_le, eq-zero-or-pos
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use [], map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- Which comes first.
+pub either : (m n : ℕ) → (m < n) ⊎ (n ≤ m)
+either m n = elim (eq-zero-or-pos (n - m)) [ inl none ↦ inr (grind only none) | inr some ↦ inl (grind only some) ]
+
+pub apart : (m n : ℕ) → (m ≡ n) ⊎ (m ≢ n)
+apart m n = elim (either m n) [
+    | inl below ↦ inr (grind only below)
+    | inr above ↦ elim (eq-or-lt_of_le above) [ inl is ↦ inl (sym is) | inr less ↦ inr (grind only less) ]
+  ]
+
+abbrev pub blank : Node
+blank = record { hash = 0; next = end_of_chain }
+
+abbrev pub hash_of : Node → ℕ
+hash_of node = node.hash
+
+pub hash_there : (nodes : List Node) (at : ℕ) → at < length nodes → get_or (hashes nodes) at 0 ≡ (get_or nodes at blank).hash
+hash_there nodes at fits = get_or-map_of_lt nodes blank 0 at (λ node. node.hash) fits
+
+-- A node's link may change, and no hash does.
+pub same_hashes : (nodes : List Node) (at : ℕ) (node : Node)
+    → at < length nodes → node.hash ≡ (get_or nodes at blank).hash → hashes (set nodes at node) ≡ hashes nodes
+same_hashes nodes at node fits is =
+    map-set (λ node. node.hash) nodes at node
+      ∙ ap (set (hashes nodes) at) (is ∙ sym (hash_there nodes at fits))
+      ∙ set-get_or (hashes nodes) at 0
+
+-- Any other hash that isn't there can be the one that is skipped.
+pub skipping : {size chain count one other : ℕ} {all : List ℕ} {it : Link}
+    → count ≤ one → count ≤ other → IsLast size all chain count one it → IsLast size all chain count other it
+skipping past past' last = record {
+  inside = last.inside;
+  is_one = λ some. ((last.is_one some).0, (last.is_one some).1, grind only (some, last.inside, past'));
+  is_last = λ q below same _. last.is_last q below same (grind only (below, past));
+}
+
+-- It goes only by the hashes of the first positions.
+pub elsewhere : {size chain count skipped : ℕ} {all all' : List ℕ} {it : Link}
+    → ((q : ℕ) → q < count → q ≢ skipped → get_or all' q 0 ≡ get_or all q 0)
+    → IsLast size all chain count skipped it → IsLast size all' chain count skipped it
+elsewhere {size} {chain} {count} {skipped} {all} {all'} {it} same last = record {
+  inside = last.inside;
+  is_one = λ some.
+      let one = last.is_one some in
+      let there = same (it.end - 1) (grind only (some, last.inside)) one.2 in
+      (ap (home size) there ∙ one.0, ap tag there ∙ one.1, one.2);
+  is_last = λ q below is other. last.is_last q below (ap (home size) (sym (same q below other)) ∙ is) other;
+}
+
+pub nothing : (size : ℕ) (all : List ℕ) (chain skipped : ℕ) → IsLast size all chain 0 skipped end_of_chain
+nothing size all chain skipped = record {
+  inside = grind only;
+  is_one = λ some. absurd (grind only some);
+  is_last = λ q below _ _. absurd (grind only below);
+}
+
+-- One more position goes first in the chain of its hash.
+pub first : (size : ℕ) (all : List ℕ) (chain count skipped hash : ℕ)
+    → count < skipped → get_or all count 0 ≡ hash → home size hash ≡ chain
+    → IsLast size all chain (count + 1) skipped (link hash count)
+first size all chain count skipped hash past is in_chain = record {
+  inside = grind only;
+  is_one = λ _. (grind only (is, in_chain), grind only is, grind only past);
+  is_last = λ q below _ _. grind only below;
+}
+
+pub unchanged : (size : ℕ) (all : List ℕ) (chain count skipped : ℕ) (it : Link)
+    → home size (get_or all count 0) ≢ chain → count < skipped
+    → IsLast size all chain count skipped it → IsLast size all chain (count + 1) skipped it
+unchanged size all chain count skipped it other past last = record {
+  inside = grind only (last.inside);
+  is_one = last.is_one;
+  is_last = λ q below same not_skipped. elim (apart q count) [
+    | inl is ↦ absurd (other (subst (λ q. home size (get_or all q 0) ≡ chain) is same))
+    | inr isnt ↦ last.is_last q (grind only (below, isnt)) same not_skipped
+  ];
+}
+
+-- A node keeps its link when another one is written.
+pub other_next : (nodes : List Node) (at other : ℕ) (node : Node) → other ≢ at → next_at (set nodes at node) other ≡ next_at nodes other
+other_next nodes at other node isnt = grind only (elements, isnt)
+
+pub own_next : (nodes : List Node) (at : ℕ) (node : Node) → at < length nodes → next_at (set nodes at node) at ≡ node.next
+own_next nodes at node fits = grind only (elements, fits)
+
+mod _ {size : ℕ} {heads : List Link} {nodes : List Node} {all : List ℕ} where
+  pub skip_another : {count one other : ℕ} → count ≤ one → count ≤ other
+      → AreLinked size heads nodes all count one → AreLinked size heads nodes all count other
+  skip_another past past' it = record {
+    starts = λ chain fits. skipping past past' (it.starts chain fits);
+    goes_on = λ q below _. skipping (grind only (below, past)) (grind only (below, past'))
+      (it.goes_on q below (grind only (below, past)));
+    has_heads = it.has_heads;
+  }
+
+  -- Only what the first positions have matters.
+  pub linked_elsewhere : {nodes' : List Node} {all' : List ℕ} {count skipped : ℕ}
+      → ((q : ℕ) → q < count → q ≢ skipped → get_or all' q 0 ≡ get_or all q 0)
+      → ((q : ℕ) → q < count → q ≢ skipped → next_at nodes' q ≡ next_at nodes q)
+      → AreLinked size heads nodes all count skipped → AreLinked size heads nodes' all' count skipped
+  linked_elsewhere {nodes'} {all'} {count} {skipped} same nexts it = record {
+    starts = λ chain fits. elsewhere same (it.starts chain fits);
+    goes_on = λ q below other.
+        subst (λ hash. IsLast size all' (home size hash) q skipped (next_at nodes' q)) (sym (same q below other))
+          (subst (IsLast size all' (home size (get_or all q 0)) q skipped) (sym (nexts q below other))
+            (elsewhere (λ p before. same p (grind only (before, below))) (it.goes_on q below other)));
+    has_heads = it.has_heads;
+  }
+
+  -- The next position joins its chain.
+  pub joins : {nodes' : List Node} (count skipped hash : ℕ)
+      → length heads ≡ size
+      → count < skipped → get_or all count 0 ≡ hash → home size hash < size
+      → ((q : ℕ) → q < count → next_at nodes' q ≡ next_at nodes q)
+      → next_at nodes' count ≡ get_or heads (home size hash) end_of_chain
+      → AreLinked size heads nodes all count skipped
+      → AreLinked size (set heads (home size hash) (link hash count)) nodes' all (count + 1) skipped
+  joins {nodes'} count skipped hash long past is fits nexts next it = record {
+    starts = λ chain inside. elim (apart chain (home size hash)) [
+      | inl own ↦ subst (IsLast size all chain (count + 1) skipped) (grind only (own, long, fits, elements))
+          (first size all chain count skipped hash past is (sym own))
+      | inr other ↦ subst (IsLast size all chain (count + 1) skipped) (grind only (other, elements))
+          (unchanged size all chain count skipped (get_or heads chain end_of_chain)
+            (λ same. other (sym same ∙ ap (home size) is)) past (it.starts chain inside))
+    ];
+    goes_on = λ q below other. elim (apart q count) [
+      | inl last ↦ subst (λ q. IsLast size all (home size (get_or all q 0)) q skipped (next_at nodes' q)) (sym last)
+          (subst (IsLast size all (home size (get_or all count 0)) count skipped) (sym next)
+            (subst (λ chain. IsLast size all chain count skipped (get_or heads (home size hash) end_of_chain))
+              (sym (ap (home size) is)) (it.starts (home size hash) fits)))
+      | inr isnt ↦
+          let before : q < count = grind only (below, isnt) in
+          subst (IsLast size all (home size (get_or all q 0)) q skipped) (sym (nexts q before)) (it.goes_on q before other)
+    ];
+    has_heads = λ _. grind only fits;
+  }
+
+  -- What no link of a chain leads to can be skipped.
+  pub skips : {chain count skipped gone : ℕ} {link : Link}
+      → count ≤ skipped → link.end ≢ gone + 1
+      → IsLast size all chain count skipped link → IsLast size all chain count gone link
+  skips past isnt last = record {
+    inside = last.inside;
+    is_one = λ some. ((last.is_one some).0, (last.is_one some).1, grind only (some, isnt));
+    is_last = λ q below same _. last.is_last q below same (grind only (below, past));
+  }
+
+  -- A link that led to `gone` now leads where that one's led.
+  pub bridges : {chain count skipped gone : ℕ} {link next : Link}
+      → count ≤ skipped → link.end ≡ gone + 1
+      → IsLast size all chain count skipped link → IsLast size all chain gone skipped next
+      → IsLast size all chain count gone next
+  bridges {link = link} past is last last' = record {
+    inside = grind only (last.inside, last'.inside, is);
+    is_one = λ some. ((last'.is_one some).0, (last'.is_one some).1, grind only (some, last'.inside));
+    is_last = λ q below same other.
+        last'.is_last q (grind only (last.is_last q below same (grind only (below, past)), is, other)) same (grind only (last.is_last q below same (grind only (below, past)), is, last.inside, past));
+  }
+
+  own_link : {chain count skipped gone : ℕ} {link : Link}
+      → link.end ≡ gone + 1 → IsLast size all chain count skipped link → home size (get_or all gone 0) ≡ chain
+  own_link {gone = gone} {link = link} is last =
+      subst (λ at. home size (get_or all at 0) ≡ _) (grind only is) (last.is_one (grind only is)).0
+
+  -- `gone` is first in its chain, and leaves.
+  pub leaves_first : {count skipped gone : ℕ}
+      → length heads ≡ size → count ≤ skipped → gone < count → home size (get_or all gone 0) < size
+      → (get_or heads (home size (get_or all gone 0)) end_of_chain).end ≡ gone + 1
+      → AreLinked size heads nodes all count skipped
+      → AreLinked size (set heads (home size (get_or all gone 0)) (next_at nodes gone)) nodes all count gone
+  leaves_first {count} {skipped} {gone} long past below fits is it = record {
+    starts = λ chain inside. elim (apart chain (home size (get_or all gone 0))) [
+      | inl own ↦ subst (IsLast size all chain count gone) (grind only (own, long, fits, elements))
+          (bridges past (ap (λ chain. (get_or heads chain end_of_chain).end) own ∙ is) (it.starts chain inside)
+            (subst (λ chain. IsLast size all chain gone skipped (next_at nodes gone)) (sym own)
+              (it.goes_on gone below (grind only (below, past)))))
+      | inr other ↦ subst (IsLast size all chain count gone) (grind only (other, elements))
+          (skips past (λ leads. other (sym (own_link leads (it.starts chain inside)))) (it.starts chain inside))
+    ];
+    goes_on = λ q below' isnt.
+        let last = it.goes_on q below' (grind only (below', past)) in
+        skips (grind only (below', past))
+          (λ leads.
+            let after = (it.starts (home size (get_or all gone 0)) fits).is_last q below' (sym (own_link leads last)) (grind only (below', past)) in
+            grind only (after, is, last.inside, leads))
+          last;
+    has_heads = it.has_heads;
+  }
+
+  -- It comes right after `at`, and leaves.
+  pub leaves_later : {nodes' : List Node} {count skipped gone at : ℕ}
+      → count ≤ skipped → gone < at → at < count
+      → home size (get_or all at 0) ≡ home size (get_or all gone 0)
+      → (next_at nodes at).end ≡ gone + 1
+      → ((q : ℕ) → q ≢ at → next_at nodes' q ≡ next_at nodes q) → next_at nodes' at ≡ next_at nodes gone
+      → AreLinked size heads nodes all count skipped
+      → AreLinked size heads nodes' all count gone
+  leaves_later {nodes'} {count} {skipped} {gone} {at} past before below same is nexts next it = record {
+    starts = λ chain inside.
+        let last = it.starts chain inside in
+        skips past
+          (λ leads. grind only (last.is_last at below (same ∙ own_link leads last) (grind only (below, past)), leads, before))
+          last;
+    goes_on = λ q below' isnt.
+        let last = it.goes_on q below' (grind only (below', past)) in
+        elim (apart q at) [
+          | inl own ↦ subst (λ q. IsLast size all (home size (get_or all q 0)) q gone (next_at nodes' q)) (sym own)
+              (subst (IsLast size all (home size (get_or all at 0)) at gone) (sym next)
+                (bridges (grind only (below, past)) is (it.goes_on at below (grind only (below, past)))
+                  (subst (λ chain. IsLast size all chain gone skipped (next_at nodes gone)) (sym same)
+                    (it.goes_on gone (grind only (before, below)) (grind only (before, below, past))))))
+          | inr other ↦ subst (IsLast size all (home size (get_or all q 0)) q gone) (sym (nexts q other))
+              (skips (grind only (below', past))
+                (λ leads.
+                  let in_chain = sym (own_link leads last) in
+                  elim (either at q) [
+                    | inl early ↦ grind only (last.is_last at early (same ∙ sym in_chain) (grind only (below, past)), leads, before)
+                    | inr late ↦ grind only
+                        ((it.goes_on at below (grind only (below, past))).is_last q (grind only (late, other)) (in_chain ∙ sym same)
+                          (grind only (below', past)), is, last.inside, leads)
+                  ])
+                last)
+        ];
+    has_heads = it.has_heads;
+  }
+
+  -- What was skipped is back, in another chain.
+  returns : {chain count skipped back : ℕ} {link : Link}
+      → count ≤ skipped → home size (get_or all back 0) ≢ chain
+      → IsLast size all chain count back link → IsLast size all chain count skipped link
+  returns {chain = chain} {back = back} past other last = record {
+    inside = last.inside;
+    is_one = λ some. ((last.is_one some).0, (last.is_one some).1, grind only (some, last.inside, past));
+    is_last = λ q below same _. last.is_last q below same
+      (λ is. other (subst (λ q. home size (get_or all q 0) ≡ chain) is same));
+  }
+
+  -- `back`, which was skipped, goes first in the chain of its hash.
+  pub enters_first : {nodes' : List Node} {count skipped back hash : ℕ}
+      → length heads ≡ size → count ≤ skipped → back < count
+      → get_or all back 0 ≡ hash → home size hash < size
+      → (get_or heads (home size hash) end_of_chain).end ≤ back
+      → ((q : ℕ) → q ≢ back → next_at nodes' q ≡ next_at nodes q)
+      → next_at nodes' back ≡ get_or heads (home size hash) end_of_chain
+      → AreLinked size heads nodes all count back
+      → AreLinked size (set heads (home size hash) (link hash back)) nodes' all count skipped
+  enters_first {nodes'} {count} {skipped} {back} {hash} long past below is fits early nexts next it =
+      let old = it.starts (home size hash) fits in
+      record {
+        starts = λ chain inside. elim (apart chain (home size hash)) [
+          | inl own ↦
+              let now : IsLast size all chain count skipped (link hash back) = record {
+                inside = grind only below;
+                is_one = λ _. (grind only (is, own), grind only is, grind only (below, past));
+                is_last = λ q below' same _. elim (apart q back) [
+                  | inl is_back ↦ grind only is_back
+                  | inr isnt ↦ grind only (old.is_last q below' (same ∙ own) isnt, early)
+                ];
+              } in
+              subst (IsLast size all chain count skipped) (grind only (own, long, fits, elements)) now
+          | inr other ↦ subst (IsLast size all chain count skipped) (grind only (other, elements))
+              (returns past (λ same. other (sym same ∙ ap (home size) is)) (it.starts chain inside))
+        ];
+        goes_on = λ q below' _. elim (apart q back) [
+          | inl own ↦ subst (λ q. IsLast size all (home size (get_or all q 0)) q skipped (next_at nodes' q)) (sym own)
+              (subst (IsLast size all (home size (get_or all back 0)) back skipped) (sym next)
+                (subst (λ chain. IsLast size all chain back skipped (get_or heads (home size hash) end_of_chain))
+                  (sym (ap (home size) is)) (record {
+                    inside = early;
+                    is_one = λ some. ((old.is_one some).0, (old.is_one some).1, grind only (some, early, below, past));
+                    is_last = λ q before same _. old.is_last q (grind only (before, below)) same (grind only before);
+                  })))
+          | inr isnt ↦ subst (IsLast size all (home size (get_or all q 0)) q skipped) (sym (nexts q isnt))
+              (elim (either back q) [
+                | inl after ↦ returns (grind only (below', past))
+                    (λ same. grind only (old.is_last q below' (sym same ∙ ap (home size) is) isnt, early, after))
+                    (it.goes_on q below' isnt)
+                | inr before ↦ skipping before (grind only (below', past)) (it.goes_on q below' isnt)
+              ])
+        ];
+        has_heads = it.has_heads;
+      }
+
+  -- It goes right after `at`.
+  pub enters_later : {nodes' : List Node} {count skipped back at hash : ℕ}
+      → count ≤ skipped → back < at → at < count
+      → get_or all back 0 ≡ hash
+      → home size (get_or all at 0) ≡ home size (get_or all back 0)
+      → (next_at nodes at).end ≤ back
+      → ((q : ℕ) → q ≢ back → q ≢ at → next_at nodes' q ≡ next_at nodes q)
+      → next_at nodes' back ≡ next_at nodes at → next_at nodes' at ≡ link hash back
+      → AreLinked size heads nodes all count back
+      → AreLinked size heads nodes' all count skipped
+  enters_later {nodes'} {count} {skipped} {back} {at} {hash} past before below is same early nexts next next' it =
+      let old = it.goes_on at below (grind only before) in
+      record {
+        starts = λ chain inside.
+            let last = it.starts chain inside in
+            record {
+              inside = last.inside;
+              is_one = λ some. ((last.is_one some).0, (last.is_one some).1, grind only (some, last.inside, past));
+              is_last = λ q below' in_chain _. elim (apart q back) [
+                | inl own ↦ grind only
+                    (own, before, last.is_last at below (same ∙ subst (λ q. home size (get_or all q 0) ≡ chain) own in_chain) (grind only before))
+                | inr isnt ↦ last.is_last q below' in_chain isnt
+              ];
+            };
+        goes_on = λ q below' _. elim (apart q back) [
+          | inl own ↦ subst (λ q. IsLast size all (home size (get_or all q 0)) q skipped (next_at nodes' q)) (sym own)
+              (subst (IsLast size all (home size (get_or all back 0)) back skipped) (sym next)
+                (subst (λ chain. IsLast size all chain back skipped (next_at nodes at)) same (record {
+                    inside = early;
+                    is_one = λ some. ((old.is_one some).0, (old.is_one some).1, grind only (some, early, before, below, past));
+                    is_last = λ q earlier in_chain _. old.is_last q (grind only (earlier, before)) in_chain (grind only earlier);
+                  })))
+          | inr isnt ↦ elim (apart q at) [
+              | inl own ↦ subst (λ q. IsLast size all (home size (get_or all q 0)) q skipped (next_at nodes' q)) (sym own)
+                  (subst (IsLast size all (home size (get_or all at 0)) at skipped) (sym next') (record {
+                    inside = grind only before;
+                    is_one = λ _. (grind only same, grind only is, grind only (before, below, past));
+                    is_last = λ q earlier in_chain _. elim (apart q back) [
+                      | inl is_back ↦ grind only is_back
+                      | inr isnt ↦ grind only (old.is_last q earlier in_chain isnt, early)
+                    ];
+                  }))
+              | inr other ↦ subst (IsLast size all (home size (get_or all q 0)) q skipped) (sym (nexts q isnt other))
+                  (let last = it.goes_on q below' isnt in
+                  record {
+                    inside = last.inside;
+                    is_one = λ some. ((last.is_one some).0, (last.is_one some).1, grind only (some, last.inside, below', past));
+                    is_last = λ p earlier in_chain _. elim (apart p back) [
+                      | inl own ↦
+                          let same' = same ∙ subst (λ p. home size (get_or all p 0) ≡ home size (get_or all q 0)) own in_chain in
+                          elim (either at q) [
+                            | inl after ↦ grind only (own, before, last.is_last at after same' (grind only before))
+                            | inr sooner ↦ grind only
+                                (old.is_last q (grind only (sooner, other)) (sym same') isnt, early, own, earlier)
+                          ]
+                      | inr isnt ↦ last.is_last p earlier in_chain isnt
+                    ];
+                  })
+            ]
+        ];
+        has_heads = it.has_heads;
+      }
+
+  -- The last position is skipped, so it isn't needed.
+  pub ends : {nodes' : List Node} {all' : List ℕ} {count : ℕ}
+      → ((q : ℕ) → q < count → get_or all' q 0 ≡ get_or all q 0)
+      → ((q : ℕ) → q < count → next_at nodes' q ≡ next_at nodes q)
+      → AreLinked size heads nodes all (count + 1) count
+      → AreLinked size heads nodes' all' count count
+  ends {nodes'} {all'} {count} same nexts it =
+      linked_elsewhere (λ q below _. same q below) (λ q below _. nexts q below) (record {
+        starts = λ chain inside.
+            let last = it.starts chain inside in
+            record {
+              inside = elim (eq-zero-or-pos (get_or heads chain end_of_chain).end) [
+                | inl none ↦ grind only none
+                | inr some ↦ grind only ((last.is_one some).2, last.inside, some)
+              ];
+              is_one = last.is_one;
+              is_last = λ q below. last.is_last q (grind only below);
+            };
+        goes_on = λ q below. it.goes_on q (grind only below);
+        has_heads = λ _. it.has_heads (grind only);
+      })
+
+-- ---- The positions after `gone` are one less
+
+mod _ {size gone : ℕ} {all : List ℕ} (fits : gone < length all) where
+  was_before : (q : ℕ) → q < gone → get_or (without gone all) q 0 ≡ get_or all q 0
+  was_before q before = grind (fits, before, lengths, elements)
+
+  was_after : (q : ℕ) → gone ≤ q → get_or (without gone all) q 0 ≡ get_or all (q + 1) 0
+  was_after q after = grind (fits, after, lengths, elements)
+
+  lowered_early : (link : Link) → link.end ≤ gone + 1 → lowered gone link ≡ link
+  lowered_early link early = grind early
+
+  lowered_late : (link : Link) → gone + 1 < link.end → lowered gone link ≡ record { tag = link.tag; end = link.end - 1 }
+  lowered_late link late = grind late
+
+  -- A link then leads to the same hash as before.
+  pub lowers_before : {chain count skipped : ℕ} {link : Link}
+      → count ≤ gone → count ≤ skipped
+      → IsLast size all chain count gone link
+      → IsLast size (without gone all) chain count skipped (lowered gone link)
+  lowers_before {chain} {count} {skipped} {link} early past last =
+      subst (IsLast size (without gone all) chain count skipped) (sym (lowered_early link (grind only (last.inside, early))))
+        (elsewhere (λ q below _. was_before q (grind only (below, early))) (skipping early past last))
+
+  pub lowers_after : {chain count skipped : ℕ} {link : Link}
+      → gone ≤ count → count ≤ skipped
+      → IsLast size all chain (count + 1) gone link
+      → IsLast size (without gone all) chain count skipped (lowered gone link)
+  lowers_after {chain} {count} {skipped} {link} late past last =
+      let others : (q : ℕ) → q < count → home size (get_or (without gone all) q 0) ≡ chain
+          → (q < gone × q < link.end) ⊎ (gone ≤ q × q + 1 < link.end) =
+        λ q below same. elim (either q gone) [
+          | inl before ↦ inl (before, last.is_last q (grind only below) (ap (home size) (sym (was_before q before)) ∙ same) (grind only before))
+          | inr after ↦ inr (after, last.is_last (q + 1) (grind only below) (ap (home size) (sym (was_after q after)) ∙ same) (grind only after))
+        ] in
+      elim (either (gone + 1) link.end) [
+        | inl far ↦ subst (IsLast size (without gone all) chain count skipped) (sym (lowered_late link far)) (record {
+            inside = grind only (last.inside, far);
+            is_one = λ _.
+                let is : get_or (without gone all) (link.end - 1 - 1) 0 ≡ get_or all (link.end - 1) 0 =
+                  was_after (link.end - 1 - 1) (grind only far) ∙ ap (λ q. get_or all q 0) (grind only far) in
+                let one = last.is_one (grind only far) in
+                (ap (home size) is ∙ one.0, ap tag is ∙ one.1, grind only (last.inside, far, past));
+            is_last = λ q below same _. elim (others q below same) [
+              | inl it ↦ grind only (it.0, it.1, far)
+              | inr it ↦ grind only (it.0, it.1, far)
+            ];
+          })
+        | inr near ↦ subst (IsLast size (without gone all) chain count skipped) (sym (lowered_early link near)) (record {
+            inside = elim (eq-zero-or-pos link.end) [
+              | inl none ↦ grind only none
+              | inr some ↦ grind only (some, near, (last.is_one some).2, late)
+            ];
+            is_one = λ some.
+                let one = last.is_one some in
+                let before : link.end - 1 < gone = grind only (some, near, one.2) in
+                let is = was_before (link.end - 1) before in
+                (ap (home size) is ∙ one.0, ap tag is ∙ one.1, grind only (before, late, past));
+            is_last = λ q below same _. elim (others q below same) [
+              | inl it ↦ it.1
+              | inr it ↦ grind only (it.0, it.1, near)
+            ];
+          })
+      ]
+
+  pub shifts : {heads heads' : List Link} {nodes nodes' : List Node} {count : ℕ}
+      → gone < count + 1
+      → ((chain : ℕ) → get_or heads' chain end_of_chain ≡ lowered gone (get_or heads chain end_of_chain))
+      → ((q : ℕ) → q < gone → next_at nodes' q ≡ next_at nodes q)
+      → ((q : ℕ) → gone ≤ q → q < count → next_at nodes' q ≡ lowered gone (next_at nodes (q + 1)))
+      → AreLinked size heads nodes all (count + 1) gone
+      → AreLinked size heads' nodes' (without gone all) count count
+  shifts {heads} {heads'} {nodes} {nodes'} {count} below starts early late it = record {
+    starts = λ chain inside. subst (IsLast size (without gone all) chain count count) (sym (starts chain))
+        (lowers_after (grind only below) (grind only) (it.starts chain inside));
+    goes_on = λ q below' _. elim (either q gone) [
+      | inl before ↦
+          subst (λ hash. IsLast size (without gone all) (home size hash) q count (next_at nodes' q)) (sym (was_before q before))
+            (subst (IsLast size (without gone all) (home size (get_or all q 0)) q count)
+              (lowered_early (next_at nodes q) (grind only ((it.goes_on q (grind only below') (grind only before)).inside, before)) ∙ sym (early q before))
+              (lowers_before (grind only before) (grind only below') (it.goes_on q (grind only below') (grind only before))))
+      | inr after ↦
+          subst (λ hash. IsLast size (without gone all) (home size hash) q count (next_at nodes' q)) (sym (was_after q after))
+            (subst (IsLast size (without gone all) (home size (get_or all (q + 1) 0)) q count) (sym (late q after below'))
+              (lowers_after after (grind only below') (it.goes_on (q + 1) (grind only below') (grind only after))))
+    ];
+    has_heads = λ _. it.has_heads (grind only);
+  }

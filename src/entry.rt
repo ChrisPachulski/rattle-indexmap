@@ -1,0 +1,200 @@
+//! A key's place in a map. `plain/entry.rs` is the same code for cargo.
+
+#![dialect(Rust)]
+
+ghost { from Rattle.rattle_indexmap.specs use Gives, IsPlace, Place, Takes, shifting, swapping };
+ghost { from RattleOwnership.References use MutValue };
+ghost { from native.List use get_elem? };
+ghost { from std.Logic use inl, inr };
+
+use std::hash::Hash;
+use std::marker::{Model, Unconditional};
+
+use crate::map::IndexMap;
+
+/// A key's place in the map, whether or not the map has the key.
+pub enum Entry<'a, K, V> {
+    Occupied(OccupiedEntry<'a, K, V>),
+    Vacant(VacantEntry<'a, K, V>),
+}
+
+pub struct OccupiedEntry<'a, K, V> {
+    map: &'a mut IndexMap<K, V>,
+    position: usize,
+}
+
+pub struct VacantEntry<'a, K, V> {
+    map: &'a mut IndexMap<K, V>,
+    hash: u64,
+    key: K,
+}
+
+/// A contract sees the map, and the position or the new key.
+impl<'a, K, V> Model for Entry<'a, K, V> {
+    ghost Value = { Place K V };
+    ghost Occupied = { λ it. record { map = it.0; at = inl it.1 } };
+    ghost Vacant = { λ it. record { map = it.0; at = inr it.1 } };
+}
+
+impl<'a, K, V> Model for OccupiedEntry<'a, K, V> {
+    ghost Value = { MutValue (List (K × V)) × ℕ };
+    ghost OccupiedEntry = { λ map position. (map, position) };
+}
+
+impl<'a, K, V> Model for VacantEntry<'a, K, V> {
+    ghost Value = { MutValue (List (K × V)) × K };
+    ghost VacantEntry = { λ map _ key. (map, key) };
+}
+
+impl<K: Hash + Eq, V> IndexMap<K, V> {
+    pub fn entry(&mut self, key: K) -> Entry<'_, K, V>
+        ensures map { (result.map.old ≡ self.old) × (result.map.new ≡ self.new) }
+        ensures at { IsPlace self.old key result.at }
+    {
+        let (hash, found) = self.find(&key);
+        match found {
+            Some(position) => Entry::Occupied(OccupiedEntry { map: self, position }),
+            None => Entry::Vacant(VacantEntry { map: self, hash, key }),
+        }
+    }
+}
+
+impl<'a, K, V> OccupiedEntry<'a, K, V> {
+    /// The key that the map has.
+    pub fn key(&self) -> &K {
+        &self.map.raw.entries[self.position].0
+    }
+
+    /// The position in the order.
+    pub fn index(&self) -> usize {
+        self.position
+    }
+
+    pub fn get(&self) -> &V
+        ensures { (own : K) × (get_elem? self.now.0.old self.now.1 ≡ Some (own, result.now)) }
+    {
+        &self.map.raw.entries[self.position].1
+    }
+
+    pub fn get_mut(&mut self) -> &mut V {
+        &mut self.map.raw.entries[self.position].1
+    }
+
+    pub fn into_mut(self) -> &'a mut V
+        ensures { Gives (λ _. ⊤) self.0 (inl self.1) result }
+    {
+        &mut self.map.raw.entries[self.position].1
+    }
+
+    /// Sets the value, and gives the old one.
+    pub fn insert(&mut self, value: V) -> V {
+        std::mem::replace(&mut self.map.raw.entries[self.position].1, value)
+    }
+
+    /// Moves the entries after it up by one.
+    pub fn shift_remove(self) -> V {
+        self.shift_remove_entry().1
+    }
+
+    pub fn shift_remove_entry(self) -> (K, V)
+        ensures { Takes shifting self.1 self.0.old self.0.new (Some result) }
+    {
+        self.map.shift_remove_index(self.position).expect("the entry is there")
+    }
+
+    /// Puts the last entry in its place.
+    pub fn swap_remove(self) -> V {
+        self.swap_remove_entry().1
+    }
+
+    pub fn swap_remove_entry(self) -> (K, V)
+        ensures { Takes swapping self.1 self.0.old self.0.new (Some result) }
+    {
+        self.map.swap_remove_index(self.position).expect("the entry is there")
+    }
+}
+
+impl<'a, K, V> VacantEntry<'a, K, V> {
+    pub fn key(&self) -> &K {
+        &self.key
+    }
+
+    pub fn into_key(self) -> K {
+        self.key
+    }
+
+    /// Where the key would go.
+    pub fn index(&self) -> usize {
+        self.map.raw.entries.len()
+    }
+
+    pub fn insert(self, value: V) -> &'a mut V
+        ensures { Gives (λ it. it ≡ value) self.0 (inr self.1) result }
+    {
+        let VacantEntry { map, hash, key } = self;
+        let position = map.push(hash, key, value);
+        &mut map.raw.entries[position].1
+    }
+}
+
+impl<'a, K, V> Entry<'a, K, V> {
+    pub fn or_insert(self, value: V) -> &'a mut V
+        ensures { Gives (λ it. it ≡ value) self.map self.at result }
+    {
+        match self {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(value),
+        }
+    }
+
+    pub fn or_insert_with<F: FnOnce() -> V + Unconditional>(self, make: F) -> &'a mut V
+        ensures { Gives (F-FnOnce.post make tt) self.map self.at result }
+    {
+        match self {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(make()),
+        }
+    }
+
+    pub fn or_insert_with_key<F: FnOnce(&K) -> V + Unconditional>(self, make: F) -> &'a mut V {
+        match self {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let value = make(&entry.key);
+                entry.insert(value)
+            }
+        }
+    }
+
+    /// Changes the value, if the map has the key.
+    pub fn and_modify<F: FnOnce(&mut V) + Unconditional>(mut self, change: F) -> Entry<'a, K, V> {
+        if let Entry::Occupied(entry) = &mut self {
+            change(entry.get_mut());
+        }
+        self
+    }
+
+    /// The key that the map has, or else the one that was asked for.
+    pub fn key(&self) -> &K {
+        match self {
+            Entry::Occupied(entry) => entry.key(),
+            Entry::Vacant(entry) => entry.key(),
+        }
+    }
+
+    /// The key's position in the order, or the one that it would get.
+    pub fn index(&self) -> usize {
+        match self {
+            Entry::Occupied(entry) => entry.index(),
+            Entry::Vacant(entry) => entry.index(),
+        }
+    }
+}
+
+impl<'a, K, V: Default> Entry<'a, K, V> {
+    pub fn or_default(self) -> &'a mut V
+        ensures { Gives V-Default.is_default self.map self.at result }
+    {
+        self.or_insert_with(V::default)
+    }
+}

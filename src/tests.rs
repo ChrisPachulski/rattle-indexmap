@@ -1,4 +1,6 @@
-use crate::IndexMap;
+use std::collections::hash_map::RandomState;
+
+use crate::{Entry, IndexMap, IndexSet, native};
 
 fn letters(text: &str) -> IndexMap<String, usize> {
     let mut map: IndexMap<String, usize> = IndexMap::new();
@@ -124,4 +126,103 @@ fn positions_after_a_removal() {
             assert_eq!(map.get_index_of(&removed), Some(count as usize - 1));
         }
     }
+}
+
+#[test]
+fn sorting_and_moving() {
+    let mut map = letters("dbeac");
+    map.sort_keys();
+    assert_eq!(order(&map), "abcde");
+    assert_eq!(map.binary_search_keys(&String::from("c")), Ok(2));
+    assert_eq!(map.insert_sorted(String::from("bb"), 9), (2, None));
+    map.sort_by(|_, a, _, b| b.cmp(a));
+    assert_eq!(order(&map), "bbcaebd");
+    map.move_index(0, 2);
+    assert_eq!(order(&map), "cabbebd");
+    map.swap_indices(0, 5);
+    map.reverse();
+    assert_eq!(order(&map), "cbebbad");
+    assert_eq!(map.insert_before(0, String::from("d"), 1), (0, Some(0)));
+    assert_eq!(map.shift_insert(5, String::from("d"), 2), Some(1));
+    for (position, key) in ["c", "b", "e", "bb", "a", "d"].into_iter().enumerate() {
+        assert_eq!(map.get_index_of(key), Some(position));
+    }
+}
+
+#[test]
+fn taking_many() {
+    let mut map = letters("abcdefgh");
+    let taken: Vec<(String, usize)> = map.drain(1..3).collect();
+    assert_eq!(taken, vec![(String::from("b"), 1), (String::from("c"), 2)]);
+    let mut rest = map.split_off(4);
+    assert_eq!((order(&map), order(&rest)), (String::from("adef"), String::from("gh")));
+    assert_eq!(rest.get("h"), Some(&7));
+    map.append(&mut rest);
+    assert!(rest.is_empty());
+    assert_eq!(map.pop(), Some((String::from("h"), 7)));
+    map.truncate(3);
+    assert_eq!(map.last(), Some((&String::from("e"), &4)));
+    assert_eq!(map.first(), Some((&String::from("a"), &0)));
+    assert_eq!(map.get("f"), None);
+    map.clear();
+    assert_eq!(map.insert(String::from("z"), 1), None);
+    assert_eq!(map.get_full("z"), Some((0, &String::from("z"), &1)));
+}
+
+#[test]
+fn entries_of_both_kinds() {
+    let mut map = letters("ab");
+    map.entry(String::from("a")).and_modify(|value| *value += 10).or_insert(5);
+    map.entry(String::from("c")).and_modify(|value| *value += 10).or_insert(5);
+    assert_eq!((map["a"], map["c"]), (10, 5));
+    match map.entry(String::from("a")) {
+        Entry::Occupied(mut entry) => {
+            assert_eq!((entry.key().as_str(), entry.index(), *entry.get()), ("a", 0, 10));
+            assert_eq!(entry.insert(3), 10);
+            assert_eq!(entry.shift_remove(), 3);
+        }
+        Entry::Vacant(_) => panic!("the key is there"),
+    }
+    match map.entry(String::from("a")) {
+        Entry::Occupied(_) => panic!("the key is gone"),
+        Entry::Vacant(entry) => assert_eq!((entry.key().as_str(), entry.index()), ("a", 2)),
+    }
+    assert_eq!(order(&map), "bc");
+}
+
+#[test]
+fn a_set_keeps_order() {
+    let mut set: IndexSet<&str> = IndexSet::from(["news", "drama", "news", "kids"]);
+    assert!(!set.insert("drama"));
+    assert_eq!(set.insert_full("live"), (3, true));
+    assert_eq!(format!("{:?}", set), "{\"news\", \"drama\", \"kids\", \"live\"}");
+    assert!(set.shift_remove("news"));
+    assert_eq!((set.get_index_of("live"), set[0]), (Some(2), "drama"));
+    let other = IndexSet::from(["live", "sport", "drama"]);
+    let both: Vec<&&str> = set.intersection(&other).collect();
+    assert_eq!(both, vec![&"drama", &"live"]);
+    let all: Vec<&&str> = set.union(&other).collect();
+    assert_eq!(all, vec![&"drama", &"kids", &"live", &"sport"]);
+    assert_eq!(set, IndexSet::from(["live", "kids", "drama"]));
+    assert_eq!(rattle_json::to_string(&set).unwrap(), "[\"drama\",\"kids\",\"live\"]");
+    let read: IndexSet<u8> = rattle_json::from_str("[3,1,3,2]").unwrap();
+    assert_eq!(read.into_iter().collect::<Vec<u8>>(), vec![3, 1, 2]);
+}
+
+#[test]
+fn the_native_map_does_the_same() {
+    let mut map: native::IndexMap<u32, u32, RandomState> = native::IndexMap::with_hasher(RandomState::new());
+    for i in 0..100u32 {
+        assert_eq!(map.insert(i * 7 % 50, i), if i < 50 { None } else { Some(i - 50) });
+    }
+    *map.entry(7).or_insert(0) += 1000;
+    *map.entry(70).or_insert(3) += 1;
+    *map.entry(71).or_default() += 2;
+    assert_eq!((map.get(&7), map.get_index_of(&70), map.get(&71)), (Some(&1051), Some(50), Some(&2)));
+    assert_eq!(map.shift_remove(&7), Some(1051));
+    assert_eq!(map.get_index(1), Some((&14, &52)));
+    assert_eq!(map.swap_remove(&0), Some(50));
+    assert_eq!(map.get_index(0), Some((&71, &2)));
+    assert_eq!(map.shift_remove_index(0), Some((71, 2)));
+    assert_eq!((map.len(), map.iter().len(), map.get(&7)), (49, 49, None));
 }

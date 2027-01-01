@@ -1,0 +1,31 @@
+//! Two facts that follow from what the map's contracts say, so that nobody has to run this to believe them.
+
+use rattle_indexmap::native::IndexMap;
+use std::hash::FoldState;
+
+/// The last value that a key was given is the one it has.
+#[unconfined]
+pub fn last_wins(key: u32, first: u8, last: u8) -> Option<u8>
+    ensures { result ≡ Some last }
+{
+    let mut map: IndexMap<u32, u8, FoldState> = IndexMap::with_hasher(FoldState);
+    map.insert(key, first);
+    map.insert(key, last);
+    match map.get(&key) {
+        Some(value) => Some(*value),
+        None => None,
+    }
+}
+
+/// A key that is given another value stays before those that came after it.
+#[unconfined]
+pub fn keeps_its_place(early: u32, late: u32) -> Option<usize>
+    requires { early ≢ late }
+    ensures { result ≡ Some 1 }
+{
+    let mut map: IndexMap<u32, u8, FoldState> = IndexMap::with_hasher(FoldState);
+    map.insert(early, 1);
+    map.insert(late, 2);
+    map.insert(early, 3);
+    map.get_index_of(&late)
+}

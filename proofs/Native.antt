@@ -1,0 +1,231 @@
+-- The goals of `src/native.rt`.
+from RattleGenerated.Prelude use ThisTarget
+
+mod Native ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_indexmap.crate.needs use
+    native-impl-Entry-a-K-V-S-or_insert_with-returns-clause-map-goal,
+    native-impl-Entry-a-K-V-S-or_insert_with-returns-clause-starts-goal,
+    native-impl-IndexMap-K-V-S-find-returns-goal, native-impl-IndexMap-K-V-S-get-returns-goal,
+    native-impl-IndexMap-K-V-S-get_index_of-returns-goal, native-impl-IndexMap-K-V-S-insert-returns-goal,
+    native-impl-IndexMap-K-V-S-push-invariant_of-self-goal, native-impl-IndexMap-K-V-S-shift_remove-returns-goal,
+    native-impl-IndexMap-K-V-S-swap_remove-returns-goal, native-impl-IndexMap-K-V-S-take_shifting-invariant_of-self-goal,
+    native-impl-IndexMap-K-V-S-take_swapping-invariant_of-self-goal, native-impl-IndexMap-K-V-S-value_at-invariant_of-self-goal
+from Rattle.rattle_indexmap.crate.proofs.Entries use at_end, set_end
+from Rattle.rattle_indexmap.crate.proofs.Keys use
+    decide, erase_nowhere, erase_there, given, keeps_push, keeps_set, keeps_shifting, keeps_swapping, place_nowhere,
+    place_there, put_nowhere, put_there, value_nowhere, value_there
+from Rattle.rattle_indexmap.crate.proofs.Tables use got
+from Rattle.rattle_indexmap.specs use StartsAs, hashes_of, put, value_of
+from Rattle.core.specs.Traits.Hash use Hashes
+from RattleGenerated.Prelude use None, Option, Some, length, ◌≡◌
+from native.List use get_elem?, lengths, set
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub native-impl-IndexMap-K-V-S-find-returns {𝓁} : native-impl-IndexMap-K-V-S-find-returns-goal {𝓁}
+native-impl-IndexMap-K-V-S-find-returns generics known =
+    let eq = generics.K-PartialEq.eq in
+    let entries = known.fields_of-self.raw.entries in
+    let (raw, (hashed, distinct)) = known.invariant_of-self.is_kept in
+    let key = known.args.key.now in
+    record {
+      is_hash = record {
+        digest = generics.S-Hasher-Hasher.digest;
+        start = generics.S-Hasher-Hasher.state known.build_hasher-hasher.result;
+        is_start = known.build_hasher-hasher.ensures.value;
+        is_number = grind only (known.finish-hash.ensures.value, known.hash.ensures.value);
+      };
+      inside = λ at is.
+        let (own, value, there, passes) = known.find-found.ensures.some at is in
+        grind only ((got entries at (own, value) there.lower (own, value)).1, known.fields_of-self.is);
+      some = λ at is.
+        let (own, value, there, passes) = known.find-found.ensures.some at is in
+        (own, value, grind only (there.lower, known.fields_of-self.is), grind only passes);
+      only = λ at is function other k v there passes.
+        let (own, value, there', passes') = known.find-found.ensures.some at is in
+        distinct function other at k own v value (grind only (there, known.fields_of-self.is)) there'.lower
+          (generics.K-PartialEq.laws.trans k key own (generics.K-PartialEq.laws.symm k key ∙ passes) (grind only passes'));
+      none = λ is function at k v there. elim (decide (eq key k)) [
+        | inr fails ↦ fails
+        | inl passes ↦
+            let there' : get_elem? entries at ≡ Some (k, v) = grind only (there, known.fields_of-self.is) in
+            let inside = (got entries at (k, v) there' (k, v)).1 in
+            let start = generics.S-Hasher-Hasher.state known.build_hasher-hasher.result in
+            let may : Hashes generics.S-BuildHasher.starts generics.K-Hash.hash k known.finish-hash.result = record {
+                digest = generics.S-Hasher-Hasher.digest;
+                start = start;
+                is_start = known.build_hasher-hasher.ensures.value;
+                is_number = grind only (known.finish-hash.ensures.value, known.hash.ensures.value,
+                  generics.K-Hash.respects_eq key k passes start);
+              } in
+            let same = function k _ _ (hashed at k v there') may in
+            let (k', v', there'', answer) = known.find-found.ensures.none is at (grind only (inside, raw.1)) same in
+            absurd (grind only (there', there''.lower, answer, passes))
+      ];
+    }
+
+pub native-impl-IndexMap-K-V-S-get_index_of-returns {𝓁} : native-impl-IndexMap-K-V-S-get_index_of-returns-goal {𝓁}
+native-impl-IndexMap-K-V-S-get_index_of-returns generics known = λ function.
+    let finds = known.find.ensures.value in
+    elim (given known.find.result.1) [
+      | inl (at, is) ↦
+          let (own, value, there, passes) = finds.some at is in
+          is ∙ sym (place_there _ _ at own value there passes (finds.only at is function))
+      | inr is ↦ is ∙ sym (place_nowhere _ _ (finds.none is function))
+    ]
+
+pub native-impl-IndexMap-K-V-S-get-returns {𝓁} : native-impl-IndexMap-K-V-S-get-returns-goal {𝓁}
+native-impl-IndexMap-K-V-S-get-returns generics known = λ function.
+    let finds = known.find.ensures.value in
+    elim known.match-find.branch [
+      | inl way ↦
+          let (own, value, there, passes) = finds.some way.in-Some.field-0 way.in-Some.is in
+          let is = value_there _ _ _ own value there passes (finds.only _ way.in-Some.is function) in
+          grind only (is, way.value-is, way.element-value.is, way.deref.ensures.value, known.fields_of-self.is, there)
+      | inr way ↦ grind only (way.value-is, value_nowhere _ _ (finds.none way.in-None.is function))
+    ]
+
+pub native-impl-IndexMap-K-V-S-insert-returns {𝓁} : native-impl-IndexMap-K-V-S-insert-returns-goal {𝓁}
+native-impl-IndexMap-K-V-S-insert-returns generics known = λ function.
+    let finds = known.find-hash.ensures.value in
+    elim known.match-found.branch [
+      | inl way ↦
+          let (own, value, there, passes) = finds.some way.in-Some.field-0 way.in-Some.is in
+          let only = finds.only _ way.in-Some.is function in
+          let (own', there', is) = way.replace_at.ensures.value in
+          (is ∙ sym (put_there generics.K-PartialEq.eq known.args.key known.args.value known.args.self.old way.in-Some.field-0 own' way.replace_at.result there' (grind only (there, there', passes)) only),
+            way.value-is ∙ grind only (value_there _ _ _ own value there passes only, there, there'))
+      | inr way ↦
+          let none = finds.none way.in-None.is function in
+          (way.push.ensures.value ∙ sym (put_nowhere generics.K-PartialEq.eq known.args.key known.args.value _ none), way.value-is ∙ sym (value_nowhere _ _ none))
+    ]
+
+pub native-impl-IndexMap-K-V-S-shift_remove-returns {𝓁} : native-impl-IndexMap-K-V-S-shift_remove-returns-goal {𝓁}
+native-impl-IndexMap-K-V-S-shift_remove-returns generics known = λ function.
+    let finds = known.find.ensures.value in
+    elim known.match-find.branch [
+      | inl way ↦
+          let (own, value, there, passes) = finds.some way.in-Some.field-0 way.in-Some.is in
+          let only = finds.only _ way.in-Some.is function in
+          let (gives, is) = way.take_shifting.ensures.value in
+          (grind only (is, erase_there _ _ _ own value there passes only),
+            grind only (way.value-is, gives, there, value_there _ _ _ own value there passes only))
+      | inr way ↦
+          let none = finds.none way.in-None.is function in
+          (grind only (way.end-self, erase_nowhere _ _ none), way.value-is ∙ sym (value_nowhere _ _ none))
+    ]
+
+pub native-impl-IndexMap-K-V-S-swap_remove-returns {𝓁} : native-impl-IndexMap-K-V-S-swap_remove-returns-goal {𝓁}
+native-impl-IndexMap-K-V-S-swap_remove-returns generics known = λ function.
+    let finds = known.find.ensures.value in
+    elim known.match-find.branch [
+      | inl way ↦
+          let (own, value, there, passes) = finds.some way.in-Some.field-0 way.in-Some.is in
+          let only = finds.only _ way.in-Some.is function in
+          let (gives, is) = way.take_swapping.ensures.value in
+          let at = place_there _ _ _ own value there passes only in
+          (grind (is, at, gives), grind only (way.value-is, gives, there, value_there _ _ _ own value there passes only))
+      | inr way ↦
+          let none = finds.none way.in-None.is function in
+          (grind (way.end-self, place_nowhere _ _ none), way.value-is ∙ sym (value_nowhere _ _ none))
+    ]
+
+-- ---- What the map keeps
+
+pub native-impl-IndexMap-K-V-S-value_at-invariant_of-self {𝓁} : native-impl-IndexMap-K-V-S-value_at-invariant_of-self-goal {𝓁}
+native-impl-IndexMap-K-V-S-value_at-invariant_of-self generics known =
+    let (raw, (hashed, distinct)) = known.invariant_of-self.is_kept in
+    let old = known.fields_of-self.raw.entries in
+    let is : known.borrow-deref_mut.new ≡ set old known.args.at (known.element-value.value.0, known.borrow-deref_mut-2.new) =
+      grind only (known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after) in
+    record { is_kept = ((raw.0, grind (is, raw.1, lengths)),
+      keeps_set old known.borrow-deref_mut.new (hashes_of known.fields_of-self.raw.table) known.args.at known.element-value.value.0
+        known.element-value.value.1 known.borrow-deref_mut-2.new
+        (grind only (known.element-value.is, known.deref_mut.ensures.before)) is (hashed, distinct)) }
+
+pub native-impl-IndexMap-K-V-S-push-invariant_of-self {𝓁} : native-impl-IndexMap-K-V-S-push-invariant_of-self-goal {𝓁}
+native-impl-IndexMap-K-V-S-push-invariant_of-self generics known =
+    let (raw, (hashed, distinct)) = known.invariant_of-self.is_kept in
+    let old = known.fields_of-self.raw in
+    record { is_kept = (known.push.ensures.is,
+      keeps_push old.entries known.borrow-push.new.entries (hashes_of old.table) (hashes_of known.borrow-push.new.table)
+        known.args.key known.args.value known.args.hash generics.K-PartialEq.laws.symm known.requires.0
+        (λ function at k v there. known.requires.1 function at k v (grind only (there, known.fields_of-self.is)))
+        raw.1 known.push.ensures.entries known.push.ensures.hashes (hashed, distinct)) }
+
+pub native-impl-IndexMap-K-V-S-take_shifting-invariant_of-self {𝓁} : native-impl-IndexMap-K-V-S-take_shifting-invariant_of-self-goal {𝓁}
+native-impl-IndexMap-K-V-S-take_shifting-invariant_of-self generics known =
+    let (raw, (hashed, distinct)) = known.invariant_of-self.is_kept in
+    let old = known.fields_of-self.raw in
+    let new = known.borrow-take_shifting.new in
+    record { is_kept = (known.take_shifting.ensures.is,
+      keeps_shifting old.entries new.entries (hashes_of old.table) (hashes_of new.table) known.args.at
+        (grind only (known.requires, known.fields_of-self.is)) raw.1 known.take_shifting.ensures.entries
+        known.take_shifting.ensures.hashes (hashed, distinct)) }
+
+pub native-impl-IndexMap-K-V-S-take_swapping-invariant_of-self {𝓁} : native-impl-IndexMap-K-V-S-take_swapping-invariant_of-self-goal {𝓁}
+native-impl-IndexMap-K-V-S-take_swapping-invariant_of-self generics known =
+    let (raw, (hashed, distinct)) = known.invariant_of-self.is_kept in
+    let old = known.fields_of-self.raw in
+    let new = known.borrow-take_swapping.new in
+    record { is_kept = (known.take_swapping.ensures.is,
+      keeps_swapping old.entries new.entries (hashes_of old.table) (hashes_of new.table) known.args.at known.take_swapping.result
+        (grind only (known.requires, known.fields_of-self.is)) raw.1 known.take_swapping.ensures.entries
+        known.take_swapping.ensures.hashes (hashed, distinct)) }
+
+-- ---- Entries
+
+starts_there {𝓁} : {V : Type 0} (is_start : V → Type 𝓁) (there : Option V) (was value : V)
+    → there ≡ Some was → value ≡ was → StartsAs is_start there value
+starts_there is_start there was value is same = subst (λ there. StartsAs is_start there value) (sym is) (record { lower = same })
+
+starts_new {𝓁} : {V : Type 0} (is_start : V → Type 𝓁) (there : Option V) (value : V)
+    → there ≡ None → is_start value → StartsAs is_start there value
+starts_new is_start there value is starts = subst (λ there. StartsAs is_start there value) (sym is) starts
+
+pub native-impl-Entry-a-K-V-S-or_insert_with-returns-clause-starts {𝓁} : native-impl-Entry-a-K-V-S-or_insert_with-returns-clause-starts-goal {𝓁}
+native-impl-Entry-a-K-V-S-or_insert_with-returns-clause-starts generics known = λ function.
+    let finds = known.invariant_of-self.finds in
+    let eq = generics.K-PartialEq.eq in
+    let is_there : value_of (eq known.args.self.1) known.args.self.0.old ≡ value_of (eq known.fields_of-self.key) known.fields_of-self.map.old =
+      grind only known.fields_of-self.is in
+    elim known.match-found.branch [
+      | inl way ↦
+          let (own, value, there, passes) = finds.some way.in-Some.field-0 way.in-Some.is in
+          let only = finds.only _ way.in-Some.is function in
+          let (own', there', is) = way.value_at.ensures.value in
+          starts_there (generics.F-FnOnce.post known.args.make tt) _ value known.match-found.value.old (is_there ∙ value_there _ _ _ own value there passes only)
+            (grind only (way.value-is, there, there'))
+      | inr way ↦
+          let none = finds.none way.in-None.is function in
+          let old = known.fields_of-self.map.old in
+          let (own, there, is) = way.value_at-in-None.ensures.value in
+          let last : way.at.result ≡ length old = grind (way.at.is, way.len.ensures.value, way.push.ensures.value, lengths) in
+          let same : known.match-found.value.old ≡ way.make.result =
+            grind only (way.value-is, there, last, way.push.ensures.value, at_end old (known.fields_of-self.key, way.make.result)) in
+          starts_new (generics.F-FnOnce.post known.args.make tt) _ _ (is_there ∙ value_nowhere _ _ none) (subst (generics.F-FnOnce.post known.args.make tt) (sym same) way.make.ensures.value)
+    ]
+
+pub native-impl-Entry-a-K-V-S-or_insert_with-returns-clause-map {𝓁} : native-impl-Entry-a-K-V-S-or_insert_with-returns-clause-map-goal {𝓁}
+native-impl-Entry-a-K-V-S-or_insert_with-returns-clause-map generics known = λ function.
+    let finds = known.invariant_of-self.finds in
+    let eq = generics.K-PartialEq.eq in
+    let old = known.fields_of-self.map.old in
+    let key = known.fields_of-self.key in
+    let new = known.match-found.value.new in
+    let done : known.fields_of-self.map.new ≡ put eq key new old =
+      elim known.match-found.branch [
+        | inl way ↦
+            let (own, value, there, passes) = finds.some way.in-Some.field-0 way.in-Some.is in
+            let only = finds.only _ way.in-Some.is function in
+            let (own', there', is) = way.value_at.ensures.value in
+            grind only (is, way.value-is, put_there eq key new old way.in-Some.field-0 own value there passes only, there, there')
+        | inr way ↦
+            let none = finds.none way.in-None.is function in
+            let (own, there, is) = way.value_at-in-None.ensures.value in
+            let last : way.at.result ≡ length old = grind (way.at.is, way.len.ensures.value, way.push.ensures.value, lengths) in
+            grind only (is, way.value-is, last, there, way.push.ensures.value, at_end old (key, way.make.result),
+              set_end old (key, way.make.result) (own, new), put_nowhere eq key new old none)
+      ] in
+    grind only (known.fields_of-self.is, done)

@@ -1,0 +1,15 @@
+[package]
+name = "bench_indexmap_original"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+indexmap = "=2.15.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

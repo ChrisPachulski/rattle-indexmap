@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Chains
+pub mod Entries
+pub mod Keys
+pub mod Maps
+pub mod Native
+pub mod Tables
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub from Rattle.rattle_indexmap.crate.proofs.Entries use *
+pub from Rattle.rattle_indexmap.crate.proofs.Maps use *
+pub from Rattle.rattle_indexmap.crate.proofs.Native use *
+pub from Rattle.rattle_indexmap.crate.proofs.Tables use *

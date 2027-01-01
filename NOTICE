@@ -1,9 +1,13 @@
-indexmap 2.14.2, https://github.com/indexmap-rs/indexmap
+rattle_indexmap replaces indexmap and is under the MIT License in LICENSE. What comes from others stays under their own
+terms, which follow.
+
+================================================================================
+indexmap 2.15.0, https://github.com/indexmap-rs/indexmap, commit ddc939061a3edc33f5e4d55645b0385631e81dcd
 Under the MIT License or the Apache License 2.0, and used here under the first.
 
 This crate has the names, the signatures and the behavior of indexmap's
-`IndexMap`, and some of its short methods word for word. The hash table was
-written anew.
+`IndexMap`, `IndexSet` and entries, and some of its short methods word for word.
+The hash table was written anew.
 
 Copyright (c) 2016--2017
 
@@ -30,3 +34,11 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+================================================================================
+Rattle's standard library (Apache-2.0, whose text is in LICENSE-APACHE)
+https://github.com/anthropics/rattle, commit 3237c1496bb7
+Copyright 2026 Anthropic PBC
+
+Changed here: specs/Lib.antt has `value_of` from library/std/specs/Collections/Hashed.antt, and the contracts of
+src/native.rt have the form and the premise of those of its HashMap.

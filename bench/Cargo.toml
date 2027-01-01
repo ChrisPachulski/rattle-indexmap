@@ -3,11 +3,13 @@ name = "bench_indexmap"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Fixed workloads over rattle_indexmap, to compare compilers"
 publish = false
 
-# A workspace of its own, so that its crates stay out of the library's.
 [workspace]
 
 [dependencies]
 rattle_indexmap = { path = ".." }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

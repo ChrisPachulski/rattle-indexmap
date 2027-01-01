@@ -14,5 +14,4 @@ rattle_library(
 rattle_test(
     name = "rattle_indexmap_test",
     crate = ":rattle_indexmap",
-    proved = False,
 )

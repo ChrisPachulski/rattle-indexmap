@@ -1,0 +1,78 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_indexmap.crate.given use
+    map-IndexMap-is_parametric-goal,
+    raw-impl-Raw-K-V-add_all-given,
+    table-impl-Table-find-given, table-impl-Table-lower_all_heads-given, table-impl-Table-lower_heads-given,
+    table-impl-Table-rebuild-given, table-impl-Table-relink-given, table-impl-Table-remove_shifting-given, table-impl-Table-unlink-given
+from Rattle.rattle_indexmap.specs use IsLinked, IsRaw, Walks, end_of_chain, hashes, hashes_of, home, lowered, next_at
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use length, ◌≡◌
+from native.Bool use ltb
+from native.List use get_or, length-map
+from std.Bool use cond
+
+pub map-IndexMap-is_parametric {𝓁} : map-IndexMap-is_parametric-goal {𝓁}
+map-IndexMap-is_parametric = grind length-map
+
+abbrev pub table-impl-Table-find {𝓁} : (g : _) → table-impl-Table-find-given {𝓁, _} g
+table-impl-Table-find g = record {
+  loop-link = λ it. Walks (g.F-Fn.post it.args.is_match) (length it.self.now.heads) (hashes_of it.self.now) it.args.hash it.link;
+}
+
+abbrev pub table-impl-Table-rebuild {𝓁} : table-impl-Table-rebuild-given {𝓁, _}
+table-impl-Table-rebuild = record {
+  loop-position = λ it.
+      (it.position ≤ length it.self.old.nodes) × (length it.self.old.heads ≡ it.args.size)
+      × (hashes it.self.old.nodes ≡ hashes_of it.args.self.old)
+      × IsLinked it.self.old.heads it.self.old.nodes (hashes it.self.old.nodes) it.position (length (hashes it.self.old.nodes));
+}
+
+abbrev pub table-impl-Table-unlink {𝓁} : table-impl-Table-unlink-given {𝓁, _}
+table-impl-Table-unlink = record {
+  loop-link = λ it.
+      (it.args.position + 1 < it.link.end) × (it.link.end ≤ length (hashes_of it.self.old))
+      × (home (length it.self.old.heads) (get_or (hashes_of it.self.old) (it.link.end - 1) 0)
+          ≡ home (length it.self.old.heads) (get_or (hashes_of it.self.old) it.args.position 0));
+}
+
+abbrev pub table-impl-Table-relink {𝓁} : table-impl-Table-relink-given {𝓁, _}
+table-impl-Table-relink = record {
+  loop-link = λ it.
+      (it.args.position + 1 < it.link.end) × (it.link.end ≤ length (hashes_of it.self.old))
+      × (home (length it.self.old.heads) (get_or (hashes_of it.self.old) (it.link.end - 1) 0)
+          ≡ home (length it.self.old.heads) (get_or (hashes_of it.self.old) it.args.position 0));
+}
+
+abbrev pub table-impl-Table-lower_all_heads {𝓁} : table-impl-Table-lower_all_heads-given {𝓁, _}
+table-impl-Table-lower_all_heads = record {
+  loop-chain = λ it.
+      (it.self.old.nodes ≡ it.args.self.old.nodes) × (length it.self.old.heads ≡ length it.args.self.old.heads)
+      × ((other : ℕ) → get_or it.self.old.heads other end_of_chain
+          ≡ cond (ltb other it.chain) (lowered it.args.removed (get_or it.args.self.old.heads other end_of_chain))
+              (get_or it.args.self.old.heads other end_of_chain));
+}
+
+abbrev pub table-impl-Table-lower_heads {𝓁} : table-impl-Table-lower_heads-given {𝓁, _}
+table-impl-Table-lower_heads = record {
+  loop-at = λ it.
+      (it.self.old.nodes ≡ it.args.self.old.nodes) × (length it.self.old.heads ≡ length it.args.self.old.heads)
+      × (it.args.removed < it.at × it.at ≤ length it.args.self.old.nodes)
+      × ((other : ℕ) → get_or it.self.old.heads other end_of_chain
+          ≡ cond (ltb it.at (get_or it.args.self.old.heads other end_of_chain).end) (get_or it.args.self.old.heads other end_of_chain)
+              (lowered it.args.removed (get_or it.args.self.old.heads other end_of_chain)));
+}
+
+abbrev pub table-impl-Table-remove_shifting {𝓁} : table-impl-Table-remove_shifting-given {𝓁, _}
+table-impl-Table-remove_shifting = record {
+  loop-at = λ it.
+      (it.self.old.heads ≡ it.self-initial.old.heads) × (hashes_of it.self.old ≡ hashes_of it.self-initial.old)
+      × (it.args.position ≤ it.at)
+      × ((q : ℕ) → it.args.position ≤ q → q < it.at → next_at it.self.old.nodes q ≡ lowered it.args.position (next_at it.self-initial.old.nodes q))
+      × ((q : ℕ) → q < it.args.position → next_at it.self.old.nodes q ≡ next_at it.self-initial.old.nodes q)
+      × ((q : ℕ) → it.at ≤ q → next_at it.self.old.nodes q ≡ next_at it.self-initial.old.nodes q);
+}
+
+abbrev pub raw-impl-Raw-K-V-add_all {𝓁} : (g : _) → raw-impl-Raw-K-V-add_all-given {𝓁, _} g
+raw-impl-Raw-K-V-add_all g = record { loop-bucket = λ it. IsRaw it.self.old; }

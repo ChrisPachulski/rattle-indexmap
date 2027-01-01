@@ -1,0 +1,13 @@
+-- The goals of `src/raw.rt` and `src/map.rt`.
+from RattleGenerated.Prelude use ThisTarget
+
+mod Maps ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_indexmap.crate.needs use map-impl-IndexMap-K-V-2-find-returns-goal
+from Rattle.rattle_indexmap.crate.proofs.Tables use got
+
+pub map-impl-IndexMap-K-V-2-find-returns {𝓁} : map-impl-IndexMap-K-V-2-find-returns-goal {𝓁}
+map-impl-IndexMap-K-V-2-find-returns generics known = λ position is.
+    let (key, value, there, _) = known.find.ensures.some position is in
+    let it = (got known.fields_of-self.raw.entries position (key, value) there.lower (key, value)).1 in
+    grind only (it, known.fields_of-self.is)

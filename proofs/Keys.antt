@@ -1,0 +1,217 @@
+-- Entries whose keys are distinct.
+from RattleGenerated.Prelude use ThisTarget
+
+mod Keys ⦃this_target : ThisTarget⦄ where
+
+
+from Rattle.rattle_indexmap.specs use
+    AreDistinct, AreHashed, IsFound, IsNowhere, IsOnly, KeyAt, drop_at, erase, erase_swapping, one_later, position, put, value_of, without
+from Rattle.rattle_indexmap.crate.proofs.Chains use apart, either
+from Rattle.rattle_indexmap.crate.proofs.Tables use got
+from Rattle.core.specs.Traits.Hash use IsFunction
+from Rattle.alloc.specs.Vec use swap_remove
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, length, ◌≡◌, ◌≢◌
+from native.Bool use eqb, ltb
+from native.List use drop, elements, get_elem?, get_or, lengths, set, take
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub decide : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+decide true = inl refl
+decide false = inr refl
+
+mod _ {K V : Type 0} where
+  only_later : (test : K → Bool) (entry : K × V) (rest : List (K × V)) (at : ℕ)
+      → IsOnly test (entry ∷ rest) (suc at) → IsOnly test rest at
+  only_later test entry rest at only other key value there passes =
+      let it = only (suc other) key value there passes in
+      grind only it
+
+  not_first : (test : K → Bool) (entry : K × V) (rest : List (K × V)) (at : ℕ)
+      → IsOnly test (entry ∷ rest) (suc at) → test entry.0 ≡ false
+  not_first test entry rest at only = elim (decide (test entry.0)) [
+      | inl passes ↦ let it = only 0 entry.0 entry.1 refl passes in absurd (grind only it)
+      | inr fails ↦ fails
+    ]
+
+  pub value_there : (test : K → Bool) (entries : List (K × V)) (at : ℕ) (key : K) (value : V)
+      → KeyAt entries at key value → test key ≡ true → IsOnly test entries at → value_of test entries ≡ Some value
+  value_there test [] at key value there passes only = absurd (grind only there)
+  value_there test (entry ∷ rest) zero key value there passes only = grind (there, passes)
+  value_there test (entry ∷ rest) (suc at) key value there passes only =
+      grind (not_first test entry rest at only,
+        value_there test rest at key value there passes (only_later test entry rest at only))
+
+  pub place_there : (test : K → Bool) (entries : List (K × V)) (at : ℕ) (key : K) (value : V)
+      → KeyAt entries at key value → test key ≡ true → IsOnly test entries at → position test entries ≡ Some at
+  place_there test [] at key value there passes only = absurd (grind only there)
+  place_there test (entry ∷ rest) zero key value there passes only = grind (there, passes)
+  place_there test (entry ∷ rest) (suc at) key value there passes only =
+      grind (not_first test entry rest at only,
+        place_there test rest at key value there passes (only_later test entry rest at only))
+
+  pub put_there : (eq : K → K → Bool) (sought : K) (new : V) (entries : List (K × V)) (at : ℕ) (key : K) (value : V)
+      → KeyAt entries at key value → eq sought key ≡ true → IsOnly (eq sought) entries at
+      → put eq sought new entries ≡ set entries at (key, new)
+  put_there eq sought new [] at key value there passes only = absurd (grind only there)
+  put_there eq sought new (entry ∷ rest) zero key value there passes only = grind (there, passes)
+  put_there eq sought new (entry ∷ rest) (suc at) key value there passes only =
+      grind (not_first (eq sought) entry rest at only,
+        put_there eq sought new rest at key value there passes (only_later (eq sought) entry rest at only))
+
+  pub erase_there : (test : K → Bool) (entries : List (K × V)) (at : ℕ) (key : K) (value : V)
+      → KeyAt entries at key value → test key ≡ true → IsOnly test entries at → erase test entries ≡ without at entries
+  erase_there test [] at key value there passes only = absurd (grind only there)
+  erase_there test (entry ∷ rest) zero key value there passes only = grind (there, passes)
+  erase_there test (entry ∷ rest) (suc at) key value there passes only =
+      grind (not_first test entry rest at only,
+        erase_there test rest at key value there passes (only_later test entry rest at only))
+
+  nowhere_later : (test : K → Bool) (entry : K × V) (rest : List (K × V))
+      → IsNowhere test (entry ∷ rest) → IsNowhere test rest
+  nowhere_later test entry rest none at key value there = none (suc at) key value there
+
+  pub value_nowhere : (test : K → Bool) (entries : List (K × V)) → IsNowhere test entries → value_of test entries ≡ None
+  value_nowhere test [] none = refl
+  value_nowhere test (entry ∷ rest) none =
+      grind (none 0 entry.0 entry.1 refl, value_nowhere test rest (nowhere_later test entry rest none))
+
+  pub place_nowhere : (test : K → Bool) (entries : List (K × V)) → IsNowhere test entries → position test entries ≡ None
+  place_nowhere test [] none = refl
+  place_nowhere test (entry ∷ rest) none =
+      grind (none 0 entry.0 entry.1 refl, place_nowhere test rest (nowhere_later test entry rest none))
+
+  pub put_nowhere : (eq : K → K → Bool) (sought : K) (new : V) (entries : List (K × V))
+      → IsNowhere (eq sought) entries → put eq sought new entries ≡ entries ++ [ (sought, new) ]
+  put_nowhere eq sought new [] none = refl
+  put_nowhere eq sought new (entry ∷ rest) none =
+      grind (none 0 entry.0 entry.1 refl, put_nowhere eq sought new rest (nowhere_later (eq sought) entry rest none))
+
+  pub erase_nowhere : (test : K → Bool) (entries : List (K × V)) → IsNowhere test entries → erase test entries ≡ entries
+  erase_nowhere test [] none = refl
+  erase_nowhere test (entry ∷ rest) none =
+      grind (none 0 entry.0 entry.1 refl, erase_nowhere test rest (nowhere_later test entry rest none))
+
+-- ---- Entries that go elsewhere
+
+pub given : {A : Type 0} (it : Option A) → ((x : A) × (it ≡ Some x)) ⊎ (it ≡ None)
+given (Some x) = inl (x, refl)
+given None = inr refl
+
+have : {A : Type 0} (list : List A) (at : ℕ) (x d : A) → at < length list → get_or list at d ≡ x → get_elem? list at ≡ Some x
+have [] at x d inside is = absurd (grind only inside)
+have (y ∷ ys) zero x d inside is = ap Some is
+have (y ∷ ys) (suc at) x d inside is = have ys at x d (grind only inside) is
+
+mod _ {K V : Type 0} {eq : K → K → Bool} {may_have : K → ℕ → Type 0} where
+  -- Each entry has come from another position, and no two from the same one.
+  moves : (old new : List (K × V)) (hashes hashes' : List ℕ) (from : ℕ → ℕ)
+      → ((q : ℕ) (key : K) (value : V) → KeyAt new q key value
+          → (was : V) × KeyAt old (from q) key was × (get_or hashes' q 0 ≡ get_or hashes (from q) 0))
+      → ((p q : ℕ) → p < length new → q < length new → from p ≡ from q → p ≡ q)
+      → AreHashed may_have old hashes × (IsFunction may_have → AreDistinct eq old)
+      → AreHashed may_have new hashes' × (IsFunction may_have → AreDistinct eq new)
+  moves old new hashes hashes' from source one (hashed, distinct) =
+      ((λ q key value there.
+          let (was, there', same) = source q key value there in
+          subst (may_have key) (sym same) (hashed (from q) key was there')),
+        λ function p q a b x y there_p there_q equal.
+          let (was_p, old_p, _) = source p a x there_p in
+          let (was_q, old_q, _) = source q b y there_q in
+          one p q (got new p (a, x) there_p (a, x)).1 (got new q (b, y) there_q (b, y)).1
+            (distinct function (from p) (from q) a b was_p was_q old_p old_q equal))
+
+  pub keeps_set : (old new : List (K × V)) (hashes : List ℕ) (at : ℕ) (own : K) (was value : V)
+      → KeyAt old at own was → new ≡ set old at (own, value)
+      → AreHashed may_have old hashes × (IsFunction may_have → AreDistinct eq old)
+      → AreHashed may_have new hashes × (IsFunction may_have → AreDistinct eq new)
+  keeps_set old new hashes at own was value there is = moves old new hashes hashes (λ q. q)
+      (λ q key value' there'. elim (apart q at) [
+        | inl same ↦
+            let inside = (got old at (own, was) there (own, was)).1 in
+            let given : K × V = (key, value') in
+            let own_entry : K × V = (own, value) in
+            let is_own : given ≡ own_entry = grind ((got new q (key, value') there' (key, value')).0, is, same, inside, elements) in
+            (was, grind only (there, same, is_own), refl)
+        | inr isnt ↦
+            let it = got new q (key, value') there' (key, value') in
+            (value', have old q (key, value') (key, value') (grind (it.1, is, lengths)) (grind (it.0, is, isnt, elements)), refl)
+      ])
+      (λ p q _ _ same. same)
+
+  pub keeps_shifting : (old new : List (K × V)) (hashes hashes' : List ℕ) (at : ℕ)
+      → at < length old → length old ≡ length hashes → new ≡ without at old → hashes' ≡ without at hashes
+      → AreHashed may_have old hashes × (IsFunction may_have → AreDistinct eq old)
+      → AreHashed may_have new hashes' × (IsFunction may_have → AreDistinct eq new)
+  keeps_shifting old new hashes hashes' at inside long is is' = moves old new hashes hashes' (λ q. cond (ltb q at) q (q + 1))
+      (λ q key value there.
+        let (it, below) = got new q (key, value) there (key, value) in
+        let less : q < length old - 1 = grind (below, is, inside, lengths) in
+        elim (either q at) [
+          | inl before ↦ (value, have old (cond (ltb q at) q (q + 1)) (key, value) (key, value) (grind (before, less)) (grind (it, is, before, less, inside, elements, lengths)), grind (is', before, less, inside, long, elements, lengths))
+          | inr after ↦ (value, have old (cond (ltb q at) q (q + 1)) (key, value) (key, value) (grind (after, less)) (grind (it, is, after, less, inside, elements, lengths)), grind (is', after, less, inside, long, elements, lengths))
+        ])
+      (λ p q _ _ same. elim (either p at) [
+        | inl p_before ↦ elim (either q at) [ inl before ↦ grind (same, p_before, before) | inr after ↦ grind (same, p_before, after) ]
+        | inr p_after ↦ elim (either q at) [ inl before ↦ grind (same, p_after, before) | inr after ↦ grind (same, p_after, after) ]
+      ])
+
+  pub keeps_swapping : (old new : List (K × V)) (hashes hashes' : List ℕ) (at : ℕ) (entry : K × V)
+      → at < length old → length old ≡ length hashes → new ≡ swap_remove old at entry → hashes' ≡ swap_remove hashes at 0
+      → AreHashed may_have old hashes × (IsFunction may_have → AreDistinct eq old)
+      → AreHashed may_have new hashes' × (IsFunction may_have → AreDistinct eq new)
+  keeps_swapping old new hashes hashes' at entry inside long is is' =
+      let last = length old - 1 in
+      moves old new hashes hashes' (λ q. cond (eqb q at) last q)
+      (λ q key value there.
+        let (it, below) = got new q (key, value) there (key, value) in
+        let less : q < last = grind (below, is, inside, lengths) in
+        elim (apart q at) [
+          | inl same ↦ (value, have old (cond (eqb q at) last q) (key, value) entry (grind (same, less)) (grind (it, is, same, less, inside, elements, lengths)), grind (is', same, less, inside, long, elements, lengths))
+          | inr isnt ↦ (value, have old (cond (eqb q at) last q) (key, value) (key, value) (grind (isnt, less)) (grind (it, is, isnt, less, inside, elements, lengths)), grind (is', isnt, less, inside, long, elements, lengths))
+        ])
+      (λ p q p_in q_in same.
+        let p_less : p < last = grind (p_in, is, inside, lengths) in
+        let q_less : q < last = grind (q_in, is, inside, lengths) in
+        elim (apart p at) [
+          | inl p_same ↦ elim (apart q at) [ inl q_same ↦ grind only (p_same, q_same) | inr isnt ↦ absurd (grind (same, p_same, isnt, q_less)) ]
+          | inr p_isnt ↦ elim (apart q at) [ inl q_same ↦ absurd (grind (same, p_isnt, q_same, p_less)) | inr isnt ↦ grind (same, p_isnt, isnt) ]
+        ])
+
+  pub keeps_push : (old new : List (K × V)) (hashes hashes' : List ℕ) (key : K) (value : V) (hash : ℕ)
+      → ((x y : K) → eq x y ≡ eq y x)
+      → may_have key hash → (IsFunction may_have → IsNowhere (eq key) old)
+      → length old ≡ length hashes → new ≡ old ++ [ (key, value) ] → hashes' ≡ hashes ++ [ hash ]
+      → AreHashed may_have old hashes × (IsFunction may_have → AreDistinct eq old)
+      → AreHashed may_have new hashes' × (IsFunction may_have → AreDistinct eq new)
+  keeps_push old new hashes hashes' key value hash symm is_hash nowhere long is is' (hashed, distinct) =
+      let where_is : (q : ℕ) (k : K) (v : V) → KeyAt new q k v
+              → (KeyAt old q k v × (q < length old)) ⊎ ((q ≡ length old) × (k ≡ key)) =
+            λ q k v there. elim (either q (length old)) [
+              | inl before ↦ inl (have old q (k, v) (k, v) before (grind ((got new q (k, v) there (k, v)).0, is, before, elements, lengths)), before)
+              | inr after ↦
+                  let below = (got new q (k, v) there (k, v)).1 in
+                  let end : q ≡ length old = grind (after, below, is, lengths) in
+                  let here : K × V = (k, v) in
+                  let added : K × V = (key, value) in
+                  let is_it : here ≡ added = grind ((got new q (k, v) there (k, v)).0, is, end, elements, lengths) in
+                  inr (end, grind only is_it)
+            ] in
+      ((λ q k v there. elim (where_is q k v there) [
+          | inl (there', before) ↦ subst (may_have k) (sym (grind (is', long, before, elements, lengths))) (hashed q k v there')
+          | inr (end, own) ↦
+              subst (may_have k) (sym (grind (is', long, end, elements, lengths))) (subst (λ k. may_have k hash) (sym own) is_hash)
+        ]),
+        λ function p q a b x y there_p there_q equal. elim (where_is p a x there_p) [
+          | inl (old_p, _) ↦ elim (where_is q b y there_q) [
+              | inl (old_q, _) ↦ distinct function p q a b x y old_p old_q equal
+              | inr (_, own) ↦ absurd (grind only (nowhere function p a x old_p, symm key a, equal, own))
+            ]
+          | inr (end, own) ↦ elim (where_is q b y there_q) [
+              | inl (old_q, _) ↦ absurd (grind only (nowhere function q b y old_q, equal, own))
+              | inr (end', _) ↦ grind only (end, end')
+            ]
+        ])

@@ -1,0 +1,24 @@
+-- `default_hasher` is std's: `FoldState` gives a key the same number each time, which is the premise of the map's contracts.
+from RattleGenerated.Prelude use ThisTarget
+
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.example.crate.needs use keeps_its_place-returns-goal, last_wins-returns-goal
+from std.Logic use inl, inr
+
+pub last_wins-returns {𝓁} : last_wins-returns-goal {𝓁}
+last_wins-returns known =
+    let first = (known.insert.ensures.value default_hasher).0 in
+    let second = (known.insert-2.ensures.value default_hasher).0 in
+    let found = known.get.ensures.value default_hasher in
+    elim known.match-get.branch [
+      | inl way ↦ grind (known.with_hasher-map.ensures.value, first, second, found, way.in-Some.is, way.value-is)
+      | inr way ↦ grind (known.with_hasher-map.ensures.value, first, second, found, way.in-None.is, way.value-is)
+    ]
+
+pub keeps_its_place-returns {𝓁} : keeps_its_place-returns-goal {𝓁}
+keeps_its_place-returns known =
+    grind (known.with_hasher-map.ensures.value, (known.insert.ensures.value default_hasher).0,
+      (known.insert-2.ensures.value default_hasher).0, (known.insert-3.ensures.value default_hasher).0,
+      known.get_index_of.ensures.value default_hasher, known.requires)

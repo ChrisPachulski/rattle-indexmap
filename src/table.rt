@@ -1,0 +1,343 @@
+//! Which entry of the list has a given key. `plain/table.rs` is the same code for cargo.
+//!
+//! The positions of the keys whose hashes share their low bits form a chain, from the last one down. `heads` has where each
+//! chain starts, and each position's node has the next one. A link also has the top half of the hash of the key that it
+//! leads to, so that a lookup passes over most other keys without going to their entries.
+
+#![dialect(Rust)]
+
+ghost {
+    from Rattle.rattle_indexmap.specs use
+        Found, IsAbsent, IsLinked, IsTable, end_of_chain, hashes_of, home, link, lowered, next_at, tag, without
+};
+ghost { from native.List use get_or, set, take };
+ghost { from Rattle.alloc.specs.Vec use swap_remove };
+
+use std::marker::Unconditional;
+
+/// One more than this can't be said in a link. It is far more than fit in the memory of most machines.
+const MOST: usize = u32::MAX as usize;
+
+const SMALLEST: usize = 8;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Link {
+    /// The top half of the hash there.
+    tag: u32,
+    /// One more than the position, or 0 at the end of a chain.
+    end: u32,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Node {
+    hash: u64,
+    next: Link,
+}
+
+#[derive(Clone)]
+pub(crate) struct Table {
+    heads: Vec<Link>,
+    nodes: Vec<Node>,
+}
+
+#[inline]
+fn home_of(hash: u64, count: usize) -> usize
+    requires { 0 < count }
+    ensures is { result ≡ home count hash }
+    ensures fits { result < count }
+{
+    hash as usize & (count - 1)
+}
+
+#[inline]
+fn tag_of(hash: u64) -> u32
+    ensures { result ≡ tag hash }
+{
+    (hash >> 32) as u32
+}
+
+#[inline]
+fn link_to(hash: u64, position: usize) -> Link
+    requires { position < 4294967295 }
+    ensures { result ≡ link hash position }
+{
+    Link { tag: tag_of(hash), end: position as u32 + 1 }
+}
+
+/// The same link after `removed` has left the list.
+#[inline]
+fn lower(link: Link, removed: usize) -> Link
+    ensures { result ≡ lowered removed link }
+{
+    if link.end as usize > removed + 1 { Link { tag: link.tag, end: link.end - 1 } } else { link }
+}
+
+impl Table {
+    pub(crate) fn new() -> Table
+        ensures { IsTable result × (hashes_of result ≡ []) }
+    {
+        Table { heads: Vec::new(), nodes: Vec::new() }
+    }
+
+    #[inline]
+    pub(crate) fn hash_at(&self, position: usize) -> u64
+        ensures is { result ≡ get_or (hashes_of self.now) position 0 }
+        ensures fits { position < length (hashes_of self.now) }
+    {
+        self.nodes[position].hash
+    }
+
+    /// Where a chain starts.
+    #[inline]
+    fn head(&self, chain: usize) -> Link
+        ensures { result ≡ get_or self.now.heads chain end_of_chain }
+    {
+        self.heads[chain]
+    }
+
+    #[inline]
+    fn set_head(&mut self, chain: usize, link: Link)
+        ensures heads { self.new.heads ≡ set self.old.heads chain link }
+        ensures nodes { self.new.nodes ≡ self.old.nodes }
+    {
+        self.heads[chain] = link;
+    }
+
+    /// Where a position's chain goes on.
+    #[inline]
+    fn next(&self, position: usize) -> Link
+        ensures { result ≡ next_at self.now.nodes position }
+    {
+        self.nodes[position].next
+    }
+
+    #[inline]
+    fn set_next(&mut self, position: usize, link: Link)
+        ensures heads { self.new.heads ≡ self.old.heads }
+        ensures hashes { hashes_of self.new ≡ hashes_of self.old }
+        ensures own { next_at self.new.nodes position ≡ link }
+        ensures others { (other : ℕ) → other ≢ position → next_at self.new.nodes other ≡ next_at self.old.nodes other }
+    {
+        self.nodes[position].next = link;
+    }
+
+    /// A position with this hash for which `is_match` holds.
+    #[inline]
+    pub(crate) fn find<F: Fn(usize) -> bool + Unconditional>(&self, hash: u64, is_match: F) -> Option<usize>
+        requires { IsTable self.now }
+        ensures some { (position : ℕ) → result ≡ Some position → Found (F-Fn.post is_match) (hashes_of self.now) position }
+        ensures none { result ≡ None → IsAbsent (F-Fn.post is_match) (hashes_of self.now) hash 0 }
+    {
+        if self.heads.is_empty() {
+            return None;
+        }
+        let tag = tag_of(hash);
+        let mut link = self.head(home_of(hash, self.heads.len()));
+        while link.end != 0 {
+            let position = link.end as usize - 1;
+            if link.tag == tag && is_match(position) {
+                return Some(position);
+            }
+            link = self.next(position);
+        }
+        None
+    }
+
+    /// Adds a position at the end.
+    #[inline]
+    pub(crate) fn push(&mut self, hash: u64)
+        requires { IsTable self.old }
+        ensures { IsTable self.new × (hashes_of self.new ≡ hashes_of self.old ++ [ hash ]) }
+    {
+        let position = self.nodes.len();
+        if position >= MOST {
+            panic!("too many entries");
+        }
+        if position >= self.heads.len() / 4 * 3 {
+            self.rebuild((self.heads.len() * 2).max(SMALLEST));
+        }
+        let chain = home_of(hash, self.heads.len());
+        let next = self.head(chain);
+        self.nodes.push(Node { hash, next });
+        self.set_head(chain, link_to(hash, position));
+    }
+
+    /// Makes all chains again, `size` of them.
+    fn rebuild(&mut self, size: usize)
+        requires { (0 < size) × (length (hashes_of self.old) ≤ 4294967295) }
+        ensures { IsTable self.new × (hashes_of self.new ≡ hashes_of self.old) × (length self.new.heads ≡ size) }
+    {
+        self.heads = vec![Link { tag: 0, end: 0 }; size];
+        let mut position = 0;
+        while position < self.nodes.len() {
+            let hash = self.hash_at(position);
+            let chain = home_of(hash, self.heads.len());
+            let next = self.head(chain);
+            self.set_next(position, next);
+            self.set_head(chain, link_to(hash, position));
+            position += 1;
+        }
+    }
+
+    /// Takes a position out of its chain.
+    fn unlink(&mut self, position: usize)
+        requires { IsTable self.old × position < length (hashes_of self.old) }
+        ensures links {
+            IsLinked self.new.heads self.new.nodes (hashes_of self.old) (length (hashes_of self.old)) position
+        }
+        ensures hashes { hashes_of self.new ≡ hashes_of self.old }
+        ensures size { length self.new.heads ≡ length self.old.heads }
+    {
+        let next = self.next(position);
+        let chain = home_of(self.hash_at(position), self.heads.len());
+        let mut link = self.head(chain);
+        if link.end as usize == position + 1 {
+            self.set_head(chain, next);
+            return;
+        }
+        loop {
+            let at = link.end as usize - 1;
+            link = self.next(at);
+            if link.end as usize == position + 1 {
+                self.set_next(at, next);
+                return;
+            }
+        }
+    }
+
+    /// Puts a position into the chain of its hash.
+    fn relink(&mut self, position: usize)
+        requires {
+            IsLinked self.old.heads self.old.nodes (hashes_of self.old) (length (hashes_of self.old)) position
+            × position < length (hashes_of self.old)
+            × length (hashes_of self.old) ≤ 4294967295
+        }
+        ensures { IsTable self.new × (hashes_of self.new ≡ hashes_of self.old) }
+    {
+        let hash = self.hash_at(position);
+        let chain = home_of(hash, self.heads.len());
+        let mut link = self.head(chain);
+        if link.end as usize <= position {
+            self.set_next(position, link);
+            self.set_head(chain, link_to(hash, position));
+            return;
+        }
+        loop {
+            let at = link.end as usize - 1;
+            link = self.next(at);
+            if link.end as usize <= position {
+                self.set_next(position, link);
+                self.set_next(at, link_to(hash, position));
+                return;
+            }
+        }
+    }
+
+    /// Takes the last position off, and gives its hash.
+    pub(crate) fn pop(&mut self) -> u64
+        requires { IsTable self.old × 0 < length (hashes_of self.old) }
+        ensures is { IsTable self.new }
+        ensures rest { hashes_of self.new ≡ take (length (hashes_of self.old) - 1) (hashes_of self.old) }
+        ensures last { result ≡ get_or (hashes_of self.old) (length (hashes_of self.old) - 1) 0 }
+    {
+        let last = self.nodes.len() - 1;
+        self.unlink(last);
+        let hash = self.hash_at(last);
+        self.nodes.truncate(last);
+        hash
+    }
+
+    /// Takes a position out, and puts the last one in its place.
+    pub(crate) fn remove_swapping(&mut self, position: usize)
+        requires { IsTable self.old × position < length (hashes_of self.old) }
+        ensures { IsTable self.new × (hashes_of self.new ≡ swap_remove (hashes_of self.old) position 0) }
+    {
+        let hash = self.pop();
+        if position < self.nodes.len() {
+            self.unlink(position);
+            self.nodes[position].hash = hash;
+            self.relink(position);
+        }
+    }
+
+    /// Takes a position out, and moves all after it up by one.
+    pub(crate) fn remove_shifting(&mut self, position: usize)
+        requires { IsTable self.old × position < length (hashes_of self.old) }
+        ensures { IsTable self.new × (hashes_of self.new ≡ without position (hashes_of self.old)) }
+    {
+        self.unlink(position);
+        // Going over all heads costs less than finding those of many positions.
+        if self.nodes.len() - position > self.heads.len() / 4 {
+            self.lower_all_heads(position);
+        } else {
+            self.lower_heads(position);
+        }
+        self.nodes.remove(position);
+        let mut at = position;
+        while at < self.nodes.len() {
+            let next = self.next(at);
+            self.set_next(at, lower(next, position));
+            at += 1;
+        }
+    }
+
+    fn lower_all_heads(&mut self, removed: usize)
+        ensures nodes { self.new.nodes ≡ self.old.nodes }
+        ensures size { length self.new.heads ≡ length self.old.heads }
+        ensures heads {
+            (chain : ℕ) → get_or self.new.heads chain end_of_chain ≡ lowered removed (get_or self.old.heads chain end_of_chain)
+        }
+    {
+        let mut chain = 0;
+        while chain < self.heads.len() {
+            self.heads[chain] = lower(self.heads[chain], removed);
+            chain += 1;
+        }
+    }
+
+    /// The same, by way of the positions after `removed`.
+    fn lower_heads(&mut self, removed: usize)
+        requires {
+            IsLinked self.old.heads self.old.nodes (hashes_of self.old) (length (hashes_of self.old)) removed
+            × removed < length (hashes_of self.old)
+        }
+        ensures nodes { self.new.nodes ≡ self.old.nodes }
+        ensures size { length self.new.heads ≡ length self.old.heads }
+        ensures heads {
+            (chain : ℕ) → get_or self.new.heads chain end_of_chain ≡ lowered removed (get_or self.old.heads chain end_of_chain)
+        }
+    {
+        let mut at = removed + 1;
+        while at < self.nodes.len() {
+            let chain = home_of(self.hash_at(at), self.heads.len());
+            let link = self.head(chain);
+            if link.end as usize == at + 1 {
+                self.set_head(chain, lower(link, removed));
+            }
+            at += 1;
+        }
+    }
+
+    pub(crate) fn clear(&mut self)
+        ensures { IsTable self.new × (hashes_of self.new ≡ []) }
+    {
+        self.heads = Vec::new();
+        self.nodes.clear();
+    }
+
+    /// Makes room for so many more positions.
+    pub(crate) fn reserve(&mut self, more: usize)
+        requires { IsTable self.old }
+        ensures { IsTable self.new × (hashes_of self.new ≡ hashes_of self.old) }
+    {
+        let count = self.nodes.len().saturating_add(more).min(MOST);
+        self.nodes.reserve(count - self.nodes.len());
+        let mut size = self.heads.len().max(SMALLEST);
+        while count > size / 4 * 3 {
+            size *= 2;
+        }
+        if size > self.heads.len() {
+            self.rebuild(size);
+        }
+    }
+}

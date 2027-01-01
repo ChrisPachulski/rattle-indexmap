@@ -1,0 +1,506 @@
+-- The goals of `src/table.rt`, from the lemmas on chains.
+from RattleGenerated.Prelude use ThisTarget
+
+mod Tables ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_indexmap.crate.needs use
+    table-home_of-returns-clause-is-goal, table-impl-Table-hash_at-returns-clause-is-goal,
+    table-impl-Table-head-returns-goal, table-impl-Table-lower_all_heads-loop-chain-preserved-goal, table-impl-Table-lower_all_heads-returns-clause-heads-goal,
+    table-impl-Table-lower_heads-loop-at-preserved-goal, table-impl-Table-lower_heads-returns-clause-heads-goal,
+    table-impl-Table-next-returns-goal, 
+    table-impl-Table-pop-returns-clause-is-goal, table-impl-Table-pop-returns-clause-rest-goal,
+    table-impl-Table-push-returns-goal, table-impl-Table-rebuild-loop-position-init-goal,
+    table-impl-Table-rebuild-loop-position-preserved-goal, table-impl-Table-relink-returns-then-truncating_cast-position-2-goal,
+    table-impl-Table-relink-returns-then-truncating_cast-position-goal,
+    table-impl-Table-remove_shifting-returns-goal, table-impl-Table-remove_swapping-relink-requires-goal, table-impl-Table-remove_swapping-returns-goal,
+    table-impl-Table-set_next-returns-clause-hashes-goal, table-impl-Table-set_next-returns-clause-others-goal,
+    table-impl-Table-set_next-returns-clause-own-goal, table-impl-Table-unlink-returns-then-truncating_cast-add-clause-links-goal, table-tag_of-returns-goal
+from Rattle.rattle_indexmap.types use table-Link as Link, table-Node as Node, table-Table as Table
+from Rattle.rattle_indexmap.specs use
+    AreLinked, IsLast, IsLinked, IsTable, end_of_chain, hashes, hashes_of, home, link, lowered, next_at, tag, without
+from Rattle.rattle_indexmap.crate.proofs.Chains use
+    apart, blank, either, ends, nothing, enters_first, enters_later, hash_of, hash_there, joins, leaves_first, leaves_later, linked_elsewhere,
+    other_next, own_next, same_hashes, shifts, skip_another
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, Some, length, ◌≡◌, ◌≢◌
+from native.Bool use ltb
+from native.List use
+    drop, elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, length-map, lengths, map-drop, map-set, map-take, replicate, set, take, take-set, take-set_of_le, get_or-replicate
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from Rattle.alloc.specs.Vec use swap_remove
+from std.Bool use cond
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use [], map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub got : {A : Type 0} (list : List A) (at : ℕ) (x : A) → get_elem? list at ≡ Some x → (d : A) → (get_or list at d ≡ x) × at < length list
+got [] at x is d = absurd (grind only is)
+got (y ∷ ys) zero x is d = (grind only is, grind only)
+got (y ∷ ys) (suc at) x is d = let rest = got ys at x is d in (rest.0, grind only rest.1)
+
+map_on : (nodes : List Node) (node : Node) → hashes (nodes ++ [ node ]) ≡ hashes nodes ++ [ node.hash ]
+map_on [] node = refl
+map_on (x ∷ xs) node = ap (x.hash ∷◌) (map_on xs node)
+
+map_without : (nodes : List Node) (at : ℕ) → hashes (without at nodes) ≡ without at (hashes nodes)
+map_without nodes at =
+    map_append (take at nodes) (drop (at + 1) nodes)
+      ∙ ap (λ first. first ++ hashes (drop (at + 1) nodes)) (map-take hash_of at nodes)
+      ∙ ap (λ rest. take at (hashes nodes) ++ rest) (map-drop hash_of (at + 1) nodes)
+  where
+    map_append : (xs ys : List Node) → hashes (xs ++ ys) ≡ hashes xs ++ hashes ys
+    map_append [] ys = refl
+    map_append (x ∷ xs) ys = ap (x.hash ∷◌) (map_append xs ys)
+
+-- A table is right if its parts are.
+pub is_table : (it : Table) {size count : ℕ} {all : List ℕ}
+    → length it.heads ≡ size → hashes_of it ≡ all → length all ≡ count → count ≤ 4294967295
+    → AreLinked size it.heads it.nodes all count count → IsTable it
+is_table it long is_all counted fits linked =
+    (subst (λ all. IsLinked it.heads it.nodes all (length all) (length all)) (sym is_all)
+        (subst (λ count. IsLinked it.heads it.nodes _ count count) (sym counted)
+          (subst (λ size. AreLinked size it.heads it.nodes _ _ _) (sym long) linked)),
+      grind only (is_all, counted, fits))
+
+-- The same table, by its parts.
+by_parts : (it : Table) (heads : List Link) (nodes : List Node) → heads ≡ it.heads → nodes ≡ it.nodes
+    → IsTable it → IsTable (record { heads = heads; nodes = nodes })
+by_parts it heads nodes is_heads is_nodes right =
+    subst (λ heads. IsTable (record { heads = heads; nodes = nodes })) (sym is_heads)
+      (subst (λ nodes. IsTable (record { heads = it.heads; nodes = nodes })) (sym is_nodes) right)
+
+pub table-home_of-returns-clause-is {𝓁} : table-home_of-returns-clause-is-goal {𝓁}
+unfolding home
+table-home_of-returns-clause-is known = grind only (known.ranges.hash, known.wide_words.address_space, known.requires)
+
+pub table-tag_of-returns {𝓁} : table-tag_of-returns-goal {𝓁}
+unfolding tag
+table-tag_of-returns known = refl
+
+pub table-impl-Table-hash_at-returns-clause-is {𝓁} : table-impl-Table-hash_at-returns-clause-is-goal {𝓁}
+table-impl-Table-hash_at-returns-clause-is known =
+    let it = got known.args.self.now.nodes known.args.position known.element-value.value
+        (grind only (known.element-value.is, known.deref.ensures.value)) blank in
+    sym (hash_there known.args.self.now.nodes known.args.position it.1 ∙ ap hash_of it.0)
+
+pub table-impl-Table-head-returns {𝓁} : table-impl-Table-head-returns-goal {𝓁}
+table-impl-Table-head-returns known =
+    sym (got known.args.self.now.heads known.args.chain known.element-value.value
+      (grind only (known.element-value.is, known.deref.ensures.value)) end_of_chain).0
+
+pub table-impl-Table-next-returns {𝓁} : table-impl-Table-next-returns-goal {𝓁}
+table-impl-Table-next-returns known =
+    sym (ap (λ (node : Node). node.next) (got known.args.self.now.nodes known.args.position known.element-value.value
+      (grind only (known.element-value.is, known.deref.ensures.value)) blank).0)
+
+pub table-impl-Table-set_next-returns-clause-hashes {𝓁} : table-impl-Table-set_next-returns-clause-hashes-goal {𝓁}
+table-impl-Table-set_next-returns-clause-hashes known =
+    let it = got known.args.self.old.nodes known.args.position known.element-value.value
+        (grind only (known.element-value.is, known.deref_mut.ensures.before)) blank in
+    ap hashes (grind only (known.end-self, known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after))
+      ∙ same_hashes known.args.self.old.nodes known.args.position
+          (record { hash = known.element-value.value.hash; next = known.args.link }) it.1 (sym (ap hash_of it.0))
+
+pub table-impl-Table-set_next-returns-clause-own {𝓁} : table-impl-Table-set_next-returns-clause-own-goal {𝓁}
+table-impl-Table-set_next-returns-clause-own known =
+    let it = got known.args.self.old.nodes known.args.position known.element-value.value
+        (grind only (known.element-value.is, known.deref_mut.ensures.before)) blank in
+    ap (λ nodes. next_at nodes known.args.position)
+        (grind only (known.end-self, known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after))
+      ∙ own_next known.args.self.old.nodes known.args.position
+          (record { hash = known.element-value.value.hash; next = known.args.link }) it.1
+
+pub table-impl-Table-set_next-returns-clause-others {𝓁} : table-impl-Table-set_next-returns-clause-others-goal {𝓁}
+table-impl-Table-set_next-returns-clause-others known = λ other isnt.
+    ap (λ nodes. next_at nodes other)
+        (grind only (known.end-self, known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after))
+      ∙ other_next known.args.self.old.nodes known.args.position other
+          (record { hash = known.element-value.value.hash; next = known.args.link }) isnt
+
+pushes : (old new : Table) (hash chain : ℕ)
+    → IsTable old → length old.nodes < 4294967295
+    → chain ≡ home (length old.heads) hash → chain < length old.heads
+    → new.heads ≡ set old.heads chain (link hash (length old.nodes))
+    → new.nodes ≡ old.nodes ++ [ record { hash = hash; next = get_or old.heads chain end_of_chain } ]
+    → IsTable new × (hashes_of new ≡ hashes_of old ++ [ hash ])
+pushes old new hash chain right room is_chain fits is_heads is_nodes =
+    let count = length old.nodes in
+    let counted : length (hashes_of old) ≡ count = length-map old.nodes hash_of in
+    let node : Node = record { hash = hash; next = get_or old.heads chain end_of_chain } in
+    let all' = hashes_of old ++ [ hash ] in
+    let is_all : hashes_of new ≡ all' = ap hashes is_nodes ∙ map_on old.nodes node in
+    let was : AreLinked (length old.heads) old.heads old.nodes (hashes_of old) count (count + 1) =
+      skip_another (grind only counted) (grind only)
+        (subst (λ n. AreLinked (length old.heads) old.heads old.nodes (hashes_of old) n (length (hashes_of old))) counted right.0) in
+    let on_end : get_or (old.nodes ++ [ node ]) count blank ≡ node = grind (lengths, elements) in
+    let now : AreLinked (length old.heads) old.heads old.nodes all' count (count + 1) =
+      linked_elsewhere (λ q below _. grind (below, counted, lengths, elements)) (λ _ _ _. refl) was in
+    (is_table new {size = length old.heads} {count = count + 1} (grind only (is_heads, lengths)) is_all
+        (grind (counted, lengths)) (grind only room)
+        (subst (λ heads. AreLinked (length old.heads) heads new.nodes all' (count + 1) (count + 1))
+          (sym (is_heads ∙ ap (λ chain. set old.heads chain (link hash count)) is_chain))
+          (joins count (count + 1) hash refl (grind only) (grind (counted, lengths, elements)) (grind only (is_chain, fits))
+            (λ q below. ap (λ nodes. next_at nodes q) is_nodes
+              ∙ ap (λ (node : Node). node.next) {x = get_or (old.nodes ++ [ node ]) q blank} {y = get_or old.nodes q blank} (grind (below, lengths, elements)))
+            (ap (λ nodes. next_at nodes count) is_nodes
+              ∙ ap (λ (node : Node). node.next) on_end
+              ∙ ap (λ chain. get_or old.heads chain end_of_chain) is_chain)
+            now)),
+      is_all)
+
+pub table-impl-Table-push-returns {𝓁} : table-impl-Table-push-returns-goal {𝓁}
+table-impl-Table-push-returns known =
+    let heads = known.if-position-mul.self-heads in
+    let nodes = known.if-position-mul.self-nodes in
+    let old : Table = record { heads = heads; nodes = nodes } in
+    let was : IsTable old × (hashes nodes ≡ hashes_of known.args.self.old) = elim known.if-position-mul.branch [
+      | inl way ↦ (by_parts way.borrow-rebuild.new heads nodes way.self-heads-is way.self-nodes-is way.rebuild.ensures.value.0,
+          ap hashes way.self-nodes-is ∙ way.rebuild.ensures.value.1)
+      | inr way ↦ (by_parts known.args.self.old heads nodes way.self-heads-is way.self-nodes-is known.requires,
+          ap hashes way.self-nodes-is)
+    ] in
+    let counted : known.len-position.result ≡ length nodes =
+      known.len-position.ensures.value ∙ sym (length-map known.args.self.old.nodes hash_of)
+        ∙ ap length (sym was.1) ∙ length-map nodes hash_of in
+    let it = pushes old known.args.self.new known.args.hash known.home_of-chain.result was.0
+        (grind only (counted, known.if-position-ge4294967295.is))
+        (grind only (known.home_of-chain.ensures.is, known.len-2.ensures.value))
+        (grind only (known.home_of-chain.ensures.fits, known.len-2.ensures.value))
+        (grind only (known.set_head.ensures.heads, known.link_to.ensures.value, counted))
+        (grind only (known.set_head.ensures.nodes, known.push.ensures.value, known.head-next.ensures.value)) in
+    (it.0, it.1 ∙ ap (λ all. all ++ [ known.args.hash ]) was.1)
+
+pub table-impl-Table-rebuild-loop-position-preserved {𝓁} : table-impl-Table-rebuild-loop-position-preserved-goal {𝓁}
+table-impl-Table-rebuild-loop-position-preserved known =
+    let old = known.loop-position.self in
+    let at = known.loop-position.position in
+    let (inside, long, same, linked) = known.loop-position.invariant in
+    let new = known.borrow-set_head.new in
+    let hash = known.hash_at-hash.result in
+    let counted : length (hashes_of old) ≡ length old.nodes = length-map old.nodes hash_of in
+    let is_nodes : new.nodes ≡ known.borrow-set_next.new.nodes = known.set_head.ensures.nodes in
+    let is_all : hashes_of new ≡ hashes_of old = ap hashes is_nodes ∙ known.set_next.ensures.hashes in
+    let is_chain : known.home_of-chain.result ≡ home (length old.heads) hash =
+      grind only (known.home_of-chain.ensures.is, known.len-2.ensures.value) in
+    let is_heads : new.heads ≡ set old.heads (home (length old.heads) hash) (link hash at) =
+      grind only (known.set_head.ensures.heads, known.set_next.ensures.heads, known.link_to.ensures.value, is_chain) in
+    let below : at < length old.nodes = grind only (known.loop-position-test.is, known.len.ensures.value) in
+    let now = joins {nodes' = new.nodes} at (length (hashes_of old)) hash refl (grind only (below, counted))
+        (sym known.hash_at-hash.ensures.is) (grind only (is_chain, known.home_of-chain.ensures.fits, known.len-2.ensures.value))
+        (λ q before. ap (λ nodes. next_at nodes q) is_nodes ∙ known.set_next.ensures.others q (grind only before))
+        (ap (λ nodes. next_at nodes at) is_nodes ∙ known.set_next.ensures.own ∙ known.head-next.ensures.value
+          ∙ ap (λ chain. get_or old.heads chain end_of_chain) is_chain)
+        linked in
+    let long' : length new.heads ≡ length old.heads = grind (is_heads, lengths) in
+    (grind only (known.position.is, below, is_nodes, is_all, counted, length-map new.nodes hash_of),
+      long' ∙ long, is_all ∙ same,
+      subst (λ all. IsLinked new.heads new.nodes all known.position.result (length all)) (sym is_all)
+        (subst (λ count. IsLinked new.heads new.nodes (hashes_of old) count (length (hashes_of old))) (sym known.position.is)
+          (subst (λ size. AreLinked size new.heads new.nodes (hashes_of old) (at + 1) (length (hashes_of old))) (sym long')
+            (subst (λ heads. AreLinked (length old.heads) heads new.nodes (hashes_of old) (at + 1) (length (hashes_of old))) (sym is_heads) now))))
+
+pub table-impl-Table-unlink-returns-then-truncating_cast-add-clause-links {𝓁} :
+    table-impl-Table-unlink-returns-then-truncating_cast-add-clause-links-goal {𝓁}
+table-impl-Table-unlink-returns-then-truncating_cast-add-clause-links known =
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let gone = known.args.position in
+    let all = hashes_of old in
+    let is_chain : known.home_of-chain.result ≡ home (length old.heads) (get_or all gone 0) =
+      grind only (known.home_of-chain.ensures.is, known.len.ensures.value, known.hash_at.ensures.is) in
+    let is_heads : new.heads ≡ set old.heads (home (length old.heads) (get_or all gone 0)) (next_at old.nodes gone) =
+      grind only (known.set_head.ensures.heads, known.next-next.ensures.value, is_chain) in
+    let long : length new.heads ≡ length old.heads = grind (is_heads, lengths) in
+    subst (λ size. AreLinked size new.heads new.nodes all (length all) gone) (sym long)
+      (subst (λ heads. AreLinked (length old.heads) heads new.nodes all (length all) gone) (sym is_heads)
+        (subst (λ nodes. AreLinked (length old.heads)
+            (set old.heads (home (length old.heads) (get_or all gone 0)) (next_at old.nodes gone)) nodes all (length all) gone) (sym known.set_head.ensures.nodes)
+          (leaves_first refl (grind only) known.requires.1
+            (grind only (is_chain, known.home_of-chain.ensures.fits, known.len.ensures.value))
+            (ap (λ it. it.end) (ap (λ chain. get_or old.heads chain end_of_chain) (sym is_chain) ∙ sym known.head-link.ensures.value)
+              ∙ known.if-truncating_cast-add.is)
+            known.requires.0.0)))
+
+pub table-impl-Table-relink-returns-then-truncating_cast-position {𝓁} :
+    table-impl-Table-relink-returns-then-truncating_cast-position-goal {𝓁}
+table-impl-Table-relink-returns-then-truncating_cast-position known =
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let back = known.args.position in
+    let all = hashes_of old in
+    let hash = known.hash_at-hash.result in
+    let is_nodes : new.nodes ≡ known.borrow-set_next.new.nodes = known.set_head.ensures.nodes in
+    let is_all : hashes_of new ≡ all = ap hashes is_nodes ∙ known.set_next.ensures.hashes in
+    let is_chain : known.home_of-chain.result ≡ home (length old.heads) hash =
+      grind only (known.home_of-chain.ensures.is, known.len.ensures.value) in
+    let is_heads : new.heads ≡ set old.heads (home (length old.heads) hash) (link hash back) =
+      grind only (known.set_head.ensures.heads, known.set_next.ensures.heads, known.link_to.ensures.value, is_chain) in
+    let first : known.head-link.result ≡ get_or old.heads (home (length old.heads) hash) end_of_chain =
+      known.head-link.ensures.value ∙ ap (λ chain. get_or old.heads chain end_of_chain) is_chain in
+    (is_table new (grind (is_heads, lengths)) is_all refl known.requires.2
+        (subst (λ heads. AreLinked (length old.heads) heads new.nodes all (length all) (length all)) (sym is_heads)
+          (enters_first refl (grind only) known.requires.1 (sym known.hash_at-hash.ensures.is)
+            (grind only (is_chain, known.home_of-chain.ensures.fits, known.len.ensures.value))
+            (grind only (first, known.if-truncating_cast-position.is))
+            (λ q isnt. ap (λ nodes. next_at nodes q) is_nodes ∙ known.set_next.ensures.others q isnt)
+            (ap (λ nodes. next_at nodes back) is_nodes ∙ known.set_next.ensures.own ∙ first)
+            known.requires.0)),
+      is_all)
+
+pub table-impl-Table-rebuild-loop-position-init {𝓁} : table-impl-Table-rebuild-loop-position-init-goal {𝓁}
+table-impl-Table-rebuild-loop-position-init known =
+    let size = known.args.size in
+    let made = known.vec!from_elem-heads in
+    let is : made.result ≡ replicate size end_of_chain = equal_copies _ _ made.ensures.elements in
+    let all = hashes_of known.args.self.old in
+    (grind only, made.ensures.len, refl, record {
+      starts = λ chain inside. subst (IsLast _ all chain 0 (length all))
+          (sym (ap (λ heads. get_or heads chain end_of_chain) is ∙ get_or-replicate end_of_chain end_of_chain size (grind only (inside, made.ensures.len))))
+          (nothing _ all chain (length all));
+      goes_on = λ q below. absurd (grind only below);
+      has_heads = λ some. absurd (grind only some);
+    })
+
+pops : (old : Table) (new : Table) (last : ℕ) → last + 1 ≡ length (hashes_of old) → last < 4294967295
+    → IsLinked old.heads old.nodes (hashes_of old) (length (hashes_of old)) last
+    → new.heads ≡ old.heads → new.nodes ≡ take last old.nodes → IsTable new
+pops old new last count fits linked is_heads is_nodes =
+    let all' = take last (hashes_of old) in
+    is_table new {size = length old.heads} {count = last} (ap length is_heads) (ap hashes is_nodes ∙ map-take hash_of last old.nodes)
+      (grind (count, lengths)) (grind only fits)
+      (subst (λ heads. AreLinked (length old.heads) heads new.nodes all' last last) (sym is_heads)
+        (subst (λ nodes. AreLinked (length old.heads) old.heads nodes all' last last) (sym is_nodes)
+          (ends (λ q below. grind (below, lengths, elements)) (λ q below. ap (λ (node : Node). node.next) {x = get_or (take last old.nodes) q blank} {y = get_or old.nodes q blank} (grind (below, lengths, elements)))
+            (subst (λ n. IsLinked old.heads old.nodes (hashes_of old) n last) (sym count) linked))))
+
+pub table-impl-Table-pop-returns-clause-is {𝓁} : table-impl-Table-pop-returns-clause-is-goal {𝓁}
+table-impl-Table-pop-returns-clause-is known =
+    let all = hashes_of known.args.self.old in
+    let before = known.borrow-unlink.new in
+    let counted : length all ≡ length known.args.self.old.nodes = length-map known.args.self.old.nodes hash_of in
+    let same = known.unlink.ensures.hashes in
+    let last : known.last.result + 1 ≡ length all =
+      grind only (known.last.is, known.len.ensures.value, counted, known.requires.1) in
+    pops before known.args.self.new known.last.result (last ∙ ap length (sym same)) (grind only (last, known.requires.0.1))
+      (subst (λ all. IsLinked before.heads before.nodes all (length all) known.last.result) (sym same) known.unlink.ensures.links)
+      (grind only known.end-self) (grind only (known.end-self, known.truncate.ensures.keeps))
+
+pub table-impl-Table-pop-returns-clause-rest {𝓁} : table-impl-Table-pop-returns-clause-rest-goal {𝓁}
+table-impl-Table-pop-returns-clause-rest known =
+    let nodes = known.borrow-unlink.new.nodes in
+    let is_nodes : known.args.self.new.nodes ≡ take known.last.result nodes = grind only (known.end-self, known.truncate.ensures.keeps) in
+    let counted : length (hashes_of known.args.self.old) ≡ length known.args.self.old.nodes = length-map known.args.self.old.nodes hash_of in
+    ap hashes is_nodes ∙ map-take hash_of known.last.result nodes ∙ ap (take known.last.result) known.unlink.ensures.hashes
+      ∙ ap (λ last. take last (hashes_of known.args.self.old)) (grind only (known.last.is, known.len.ensures.value, counted))
+
+-- The hash of a position that is out of its chain may change.
+rehashed : (old : Table) (at hash : ℕ) (node : Node)
+    → at < length old.nodes → node.next ≡ next_at old.nodes at → node.hash ≡ hash
+    → IsLinked old.heads old.nodes (hashes_of old) (length (hashes_of old)) at
+    → IsLinked old.heads (set old.nodes at node) (hashes (set old.nodes at node)) (length (hashes (set old.nodes at node))) at
+      × (hashes (set old.nodes at node) ≡ set (hashes_of old) at hash)
+rehashed old at hash node fits is_next is_hash linked =
+    let all = hashes_of old in
+    let is_all : hashes (set old.nodes at node) ≡ set all at hash = map-set hash_of old.nodes at node ∙ ap (set all at) is_hash in
+    (subst (λ all'. IsLinked old.heads (set old.nodes at node) all' (length all') at) (sym is_all)
+        (subst (λ n. IsLinked old.heads (set old.nodes at node) (set all at hash) n at) (sym (grind lengths))
+          (linked_elsewhere (λ q _ isnt. grind only (isnt, elements)) (λ q _ isnt. other_next old.nodes at q node isnt) linked)),
+      is_all)
+
+pub table-impl-Table-remove_swapping-relink-requires {𝓁} : table-impl-Table-remove_swapping-relink-requires-goal {𝓁}
+table-impl-Table-remove_swapping-relink-requires known =
+    let old = known.borrow-unlink.new in
+    let at = known.args.position in
+    let it = got old.nodes at known.element-value.value
+        (grind only (known.element-value.is, known.deref_mut.ensures.before)) blank in
+    let node : Node = record { hash = known.pop-hash.result; next = known.element-value.value.next } in
+    let is_nodes : known.borrow-deref_mut.new ≡ set old.nodes at node =
+      grind only (known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after) in
+    let same = known.unlink.ensures.hashes in
+    let done = rehashed old at known.pop-hash.result node it.1 (sym (ap (λ (node : Node). node.next) it.0)) refl
+        (subst (λ all. IsLinked old.heads old.nodes all (length all) at) (sym same) known.unlink.ensures.links) in
+    let long : length (hashes (set old.nodes at node)) ≡ length old.nodes = grind (length-map (set old.nodes at node) hash_of, lengths) in
+    (subst (λ nodes. IsLinked old.heads nodes (hashes nodes) (length (hashes nodes)) at) (sym is_nodes) done.0,
+      subst (λ nodes. at < length (hashes nodes)) (sym is_nodes) (grind only (long, it.1)),
+      subst (λ nodes. length (hashes nodes) ≤ 4294967295) (sym is_nodes)
+        (grind only (long, sym (length-map old.nodes hash_of) ∙ ap length same, known.pop-hash.ensures.is.1)))
+
+pub table-impl-Table-remove_swapping-returns {𝓁} : table-impl-Table-remove_swapping-returns-goal {𝓁}
+table-impl-Table-remove_swapping-returns known =
+    let all = hashes_of known.args.self.old in
+    let at = known.args.position in
+    let last = length all - 1 in
+    let rest = known.pop-hash.ensures.rest in
+    let hash = known.pop-hash.result in
+    elim known.if-position-len.branch [
+      | inl way ↦
+          let old = way.borrow-unlink.new in
+          let node : Node = record { hash = hash; next = way.element-value.value.next } in
+          let is_nodes : way.borrow-deref_mut.new ≡ set old.nodes at node =
+            grind only (way.end-value, way.deref_mut.ensures.before, way.deref_mut.ensures.after) in
+          (way.relink.ensures.value.0,
+            way.relink.ensures.value.1 ∙ ap hashes is_nodes ∙ map-set hash_of old.nodes at node
+              ∙ ap (λ all. set all at hash) (way.unlink.ensures.hashes ∙ rest)
+              ∙ ap (set (take last all) at) known.pop-hash.ensures.last
+              ∙ sym (take-set last all at (get_or all last 0)))
+      | inr way ↦
+          let counted : length known.borrow-pop.new.nodes ≡ last =
+            sym (length-map known.borrow-pop.new.nodes hash_of) ∙ ap length rest ∙ grind (lengths) in
+          (subst IsTable (sym way.end-self) known.pop-hash.ensures.is,
+            ap hashes_of way.end-self ∙ rest
+              ∙ sym (take-set_of_le last all at (get_or all last 0) (grind only (way.if-position-len.is, known.len.ensures.value, counted))))
+    ]
+
+-- ---- Lowering
+
+pub table-impl-Table-lower_all_heads-loop-chain-preserved {𝓁} : table-impl-Table-lower_all_heads-loop-chain-preserved-goal {𝓁}
+table-impl-Table-lower_all_heads-loop-chain-preserved known =
+    let was = known.args.self.old.heads in
+    let now = known.loop-chain.self-heads in
+    let at = known.loop-chain.chain in
+    let (same, long, heads) = known.loop-chain.invariant in
+    let it = got now at known.element-value.value
+        (grind only (known.element-value.is, known.deref.ensures.value)) end_of_chain in
+    let is : known.borrow-deref_mut.new ≡ set now at known.lower-deref_mut.result =
+      grind only (known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after) in
+    let low : known.lower-deref_mut.result ≡ lowered known.args.removed (get_or was at end_of_chain) =
+      known.lower-deref_mut.ensures.value ∙ ap (lowered known.args.removed) (sym it.0 ∙ heads at ∙ grind) in
+    (refl, grind (is, long, lengths), λ other. ap (λ heads. get_or heads other end_of_chain) is ∙ elim (apart other at) [
+      | inl own ↦ grind (own, low, it.1, known.chain.is, elements)
+      | inr isnt ↦ grind (isnt, heads other, known.chain.is, elements)
+    ])
+
+pub table-impl-Table-lower_all_heads-returns-clause-heads {𝓁} : table-impl-Table-lower_all_heads-returns-clause-heads-goal {𝓁}
+table-impl-Table-lower_all_heads-returns-clause-heads known = λ chain.
+    let was = known.args.self.old.heads in
+    let (same, long, heads) = known.loop-chain.invariant in
+    ap (λ (it : Table). get_or it.heads chain end_of_chain) known.end-self ∙ heads chain ∙ elim (either chain known.loop-chain.chain) [
+      | inl below ↦ grind below
+      | inr above ↦
+          let none : get_or was chain end_of_chain ≡ end_of_chain =
+            grind (above, long, known.loop-chain-test.is, known.len.ensures.value, elements) in
+          grind (above, none)
+    ]
+
+pub table-impl-Table-lower_heads-returns-clause-heads {𝓁} : table-impl-Table-lower_heads-returns-clause-heads-goal {𝓁}
+table-impl-Table-lower_heads-returns-clause-heads known = λ chain.
+    let old = known.args.self.old in
+    let (same, long, bounds, heads) = known.loop-at.invariant in
+    let counted : length (hashes_of old) ≡ length old.nodes = length-map old.nodes hash_of in
+    let past : length old.nodes ≤ known.loop-at.at = grind only (known.loop-at-test.is, known.len.ensures.value, same) in
+    let early : (get_or old.heads chain end_of_chain).end ≤ known.loop-at.at = elim (either chain (length old.heads)) [
+      | inl inside ↦ grind only ((known.requires.0.starts chain inside).inside, counted, past)
+      | inr outside ↦
+          let none : get_or old.heads chain end_of_chain ≡ end_of_chain = grind (outside, elements) in
+          grind only none
+    ] in
+    ap (λ (it : Table). get_or it.heads chain end_of_chain) known.end-self ∙ heads chain ∙ grind early
+
+pub table-impl-Table-lower_heads-loop-at-preserved {𝓁} : table-impl-Table-lower_heads-loop-at-preserved-goal {𝓁}
+table-impl-Table-lower_heads-loop-at-preserved known =
+    let old = known.args.self.old in
+    let now = known.loop-at.self in
+    let at = known.loop-at.at in
+    let gone = known.args.removed in
+    let (same, long, bounds, heads) = known.loop-at.invariant in
+    let all = hashes_of old in
+    let size = length old.heads in
+    let was = λ (chain : ℕ). get_or old.heads chain end_of_chain in
+    let counted : length all ≡ length old.nodes = length-map old.nodes hash_of in
+    let below : at < length old.nodes = grind only (known.loop-at-test.is, known.len.ensures.value, same) in
+    let is_chain : known.home_of-chain.result ≡ home size (get_or all at 0) =
+      grind only (known.home_of-chain.ensures.is, known.len-2.ensures.value, long, known.hash_at.ensures.is, same) in
+    let fits : known.home_of-chain.result < size = grind only (known.home_of-chain.ensures.fits, known.len-2.ensures.value, long) in
+    -- Only this position's chain has a head that leads to it.
+    let others : (chain : ℕ) → chain ≢ known.home_of-chain.result → (was chain).end ≢ at + 1 =
+      λ chain isnt leads. elim (either chain size) [
+        | inl inside ↦
+            let one = ((known.requires.0.starts chain inside).is_one (grind only leads)).0 in
+            isnt (sym (is_chain ∙ ap (λ q. home size (get_or all q 0)) (grind only leads) ∙ one))
+        | inr outside ↦
+            let none : was chain ≡ end_of_chain = grind (outside, elements) in
+            grind only (none, leads)
+      ] in
+    let link = known.head-link.result in
+    let is_link : link ≡ cond (ltb at (was known.home_of-chain.result).end) (was known.home_of-chain.result)
+        (lowered gone (was known.home_of-chain.result)) = known.head-link.ensures.value ∙ heads known.home_of-chain.result in
+    let (is_nodes, size', now') :
+        (known.if-truncating_cast-add.self-nodes ≡ old.nodes) × (length known.if-truncating_cast-add.self-heads ≡ size)
+        × ((chain : ℕ) → get_or known.if-truncating_cast-add.self-heads chain end_of_chain
+            ≡ cond (ltb (at + 1) (was chain).end) (was chain) (lowered gone (was chain))) =
+      elim known.if-truncating_cast-add.branch [
+        | inl way ↦
+            let is : known.if-truncating_cast-add.self-heads ≡ set now.heads known.home_of-chain.result (lowered gone link) =
+              grind only (way.self-heads-is, way.set_head.ensures.heads, way.lower.ensures.value) in
+            let first : was known.home_of-chain.result ≡ link = grind (is_link, way.if-truncating_cast-add.is, bounds) in
+            (way.self-nodes-is ∙ way.set_head.ensures.nodes ∙ same, grind (is, long, lengths), λ chain.
+              ap (λ heads. get_or heads chain end_of_chain) is ∙ elim (apart chain known.home_of-chain.result) [
+                | inl own ↦
+                    let set_there : get_or (set now.heads known.home_of-chain.result (lowered gone link)) chain end_of_chain ≡ lowered gone link =
+                      grind (own, fits, long, elements) in
+                    let now_first : was chain ≡ link = ap was own ∙ first in
+                    set_there ∙ grind (now_first, way.if-truncating_cast-add.is)
+                | inr isnt ↦
+                    let kept : get_or (set now.heads known.home_of-chain.result (lowered gone link)) chain end_of_chain ≡ get_or now.heads chain end_of_chain =
+                      grind (isnt, elements) in
+                    kept ∙ heads chain ∙ grind (others chain isnt)
+              ])
+        | inr way ↦
+            (way.self-nodes-is ∙ same, ap length way.self-heads-is ∙ long, λ chain.
+              ap (λ heads. get_or heads chain end_of_chain) way.self-heads-is ∙ heads chain ∙ elim (apart chain known.home_of-chain.result) [
+                | inl own ↦
+                    let isnt : (was chain).end ≢ at + 1 = λ leads.
+                        let leads' : (was known.home_of-chain.result).end ≡ at + 1 = ap (λ chain. (was chain).end) (sym own) ∙ leads in
+                        way.if-truncating_cast-add.is (grind (is_link, leads')) in
+                    grind isnt
+                | inr isnt ↦ grind (others chain isnt)
+              ])
+      ] in
+    (is_nodes, size', grind only (known.at-2.is, bounds, below),
+      λ chain. now' chain ∙ ap (λ at. cond (ltb at (was chain).end) (was chain) (lowered gone (was chain))) (sym known.at-2.is))
+
+pub table-impl-Table-remove_shifting-returns {𝓁} : table-impl-Table-remove_shifting-returns-goal {𝓁}
+table-impl-Table-remove_shifting-returns known =
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let gone = known.args.position in
+    let all = hashes_of old in
+    let out = known.borrow-unlink.new in
+    let same = known.unlink.ensures.hashes in
+    let mid : Table = record { heads = known.if-sub-div.self-heads; nodes = known.borrow-remove.new } in
+    let (is_heads, is_hashes, past, late, early, rest) = known.loop-at.invariant in
+    let (mid_nodes, mid_size, mid_heads) :
+        (known.if-sub-div.self-nodes ≡ out.nodes) × (length mid.heads ≡ length out.heads)
+        × ((chain : ℕ) → get_or mid.heads chain end_of_chain ≡ lowered gone (get_or out.heads chain end_of_chain)) =
+      elim known.if-sub-div.branch [
+        | inl way ↦ (way.self-nodes-is ∙ way.lower_all_heads.ensures.nodes, ap length way.self-heads-is ∙ way.lower_all_heads.ensures.size,
+            λ chain. ap (λ heads. get_or heads chain end_of_chain) way.self-heads-is ∙ way.lower_all_heads.ensures.heads chain)
+        | inr way ↦ (way.self-nodes-is ∙ way.lower_heads.ensures.nodes, ap length way.self-heads-is ∙ way.lower_heads.ensures.size,
+            λ chain. ap (λ heads. get_or heads chain end_of_chain) way.self-heads-is ∙ way.lower_heads.ensures.heads chain)
+      ] in
+    let counted : length all ≡ length out.nodes = ap length (sym same) ∙ length-map out.nodes hash_of in
+    let count = length all - 1 in
+    let count_is : count + 1 ≡ length all = grind only known.requires.1 in
+    let removed : mid.nodes ≡ without gone out.nodes = known.remove.ensures.rest ∙ ap (without gone) mid_nodes in
+    let is_all : hashes_of new ≡ without gone all =
+      ap hashes_of known.end-self ∙ is_hashes ∙ ap hashes removed ∙ map_without out.nodes gone ∙ ap (without gone) same in
+    let long : length mid.nodes ≡ count = ap length removed ∙ grind (counted, known.requires.1, lengths) in
+    let kept : length known.loop-at.self.nodes ≡ count =
+      sym (length-map known.loop-at.self.nodes hash_of) ∙ ap length is_hashes ∙ length-map mid.nodes hash_of ∙ long in
+    let done : count ≤ known.loop-at.at = grind only (known.loop-at-test.is, known.len-3.ensures.value, kept) in
+    let first : (q : ℕ) → q < gone → get_or mid.nodes q blank ≡ get_or out.nodes q blank =
+      λ q before. ap (λ nodes. get_or nodes q blank) removed ∙ grind (before, counted, known.requires.1, lengths, elements) in
+    let then : (q : ℕ) → gone ≤ q → get_or mid.nodes q blank ≡ get_or out.nodes (q + 1) blank =
+      λ q after. ap (λ nodes. get_or nodes q blank) removed ∙ grind (after, counted, known.requires.1, lengths, elements) in
+    (is_table new {size = length out.heads} {count = count}
+        (ap (λ (it : Table). length it.heads) known.end-self ∙ ap length is_heads ∙ mid_size) is_all
+        (grind (known.requires.1, lengths)) (grind only (known.requires.0.1, count_is))
+        (shifts known.requires.1 (grind only (count_is, known.requires.1))
+          (λ chain. ap (λ (it : Table). get_or it.heads chain end_of_chain) known.end-self
+            ∙ ap (λ heads. get_or heads chain end_of_chain) is_heads ∙ mid_heads chain)
+          (λ q before. ap (λ (it : Table). next_at it.nodes q) known.end-self ∙ early q before
+            ∙ ap (λ (node : Node). node.next) (first q before))
+          (λ q after below. ap (λ (it : Table). next_at it.nodes q) known.end-self ∙ late q after (grind only (below, done))
+            ∙ ap (λ (node : Node). lowered gone node.next) (then q after))
+          (subst (λ n. IsLinked out.heads out.nodes all n gone) (sym count_is) known.unlink.ensures.links)),
+      is_all)

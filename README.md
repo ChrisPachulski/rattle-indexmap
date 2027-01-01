@@ -1,119 +1,153 @@
-<h1 align="center">rattle_indexmap</h1>
+<h1 align="center">rattle-indexmap</h1>
 
-<p align="center">
-  <em>It remembers who came first.</em>
-</p>
+<p align="center"><em>It remembers who came first, and can prove it.</em></p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="License: MIT">
-  <img src="https://img.shields.io/badge/dependencies-rattle__json-111111?style=flat-square" alt="Dependencies: only rattle_json">
-  <img src="https://img.shields.io/badge/Rattle%20build-memory%20safety%20proved-111111?style=flat-square" alt="Rattle build: memory safety proved">
-</p>
+A `HashMap` gives its entries back in no order you can count on. That is fine until somebody reads the JSON that you wrote from one.
 
-A `HashMap` gives its entries back in no order you can count on. That is fine until somebody reads the JSON you wrote from one.
+rattle-indexmap has the `IndexMap` and `IndexSet` of [indexmap](https://crates.io/crates/indexmap), which keep the order in which keys came,
+for Rattle and for rustc. What its map does to the order is proved.
 
-`rattle_indexmap` is a hash map that keeps insertion order, for [Rattle]. It has no dependencies outside Rust's standard library and rattle_json. The same sources build with Rattle and with rustc (edition 2024).
+```rust
+use rattle_indexmap::{IndexMap, IndexSet};
 
-It replaces the common part of `IndexMap` of indexmap 2.14.2. With [rattle_json] it is read and written as a JSON object whose members keep their order.
+let mut plays: IndexMap<String, u64> = IndexMap::new();
+for title in ["news", "drama", "news", "kids"] {
+    *plays.entry(String::from(title)).or_insert(0) += 1;
+}
+assert_eq!(plays.get_index(0), Some((&String::from("news"), &2)));
+assert_eq!(rattle_json::to_string(&plays).unwrap(), r#"{"news":2,"drama":1,"kids":1}"#);
 
-## Features
+plays.sort_by(|_, a, _, b| b.cmp(a));
+assert_eq!(plays.shift_remove("drama"), Some(1));
+assert_eq!(plays.get_index_of("kids"), Some(1));
 
-- **A new key goes to the end.** One that the map already has keeps its place when its value changes.
-- **Two ways to remove.** `shift_remove` closes the gap and keeps the order. `swap_remove` puts the last entry in the gap.
-- **Entries have positions.** `get_index`, `get_index_of` and `shift_remove_index` work by place in the order.
-- **Compared with the original.** About 3 million random operations give the same answers as indexmap 2.14.2.
-- **Memory safety is proved** in the Rattle build. [Proof status](#proof-status) says what that covers and what it does not.
+let seen: IndexSet<&str> = ["b", "a", "b"].into_iter().collect();
+println!("{plays:?} {seen:?}");
+```
+
+```text
+{"news": 2, "kids": 1} {"b", "a"}
+```
 
 ## Quick start
 
-Rattle has no package manager, so a module names its dependencies by folder. In `MODULE.bazel`:
+It is for x86-64 Linux, like [Rattle](https://github.com/anthropics/rattle) itself. In `MODULE.bazel`:
 
-```starlark
-bazel_dep(name = "rattle")
-local_path_override(module_name = "rattle", path = "../rattle/rattle")
-
-bazel_dep(name = "rattle_json")
-local_path_override(module_name = "rattle_json", path = "../rattle-json")
-
+```python
 bazel_dep(name = "rattle_indexmap")
-local_path_override(module_name = "rattle_indexmap", path = "../rattle-indexmap")
+git_override(
+    module_name = "rattle_indexmap",
+    remote = "https://github.com/ChrisPachulski/rattle-indexmap.git",
+    branch = "main",  # or pin it: commit = "..."
+)
 ```
 
-Then add `"@rattle_indexmap//:rattle_indexmap"` to a rule's `deps`. The paths are those of checkouts side by side. Once a repository is published, its URL can take the place of the path: use `git_override` with `remote` and `commit`. Only the root module's overrides count, so name all three there.
+and in `BUILD.bazel`, `"@rattle_indexmap//:rattle_indexmap"` among the `deps`. Bazel reads overrides only from the module that you build, so
+yours needs ones for `rattle` and `rattle_json` too, as in this repository's `MODULE.bazel`. Change their paths to your checkouts.
 
-With cargo: `rattle_indexmap = { path = "../rattle-indexmap" }`.
-
-```rust
-use rattle_indexmap::IndexMap;
-
-fn main() {
-    let mut map: IndexMap<String, u64> = IndexMap::new();
-    map.insert(String::from("b"), 1);
-    map.insert(String::from("a"), 2);
-    *map.entry(String::from("b")).or_insert(0) += 10;
-    assert_eq!(map.get("b"), Some(&11));
-    assert_eq!(map.get_index(0), Some((&String::from("b"), &11)));
-    assert_eq!(map.shift_remove("b"), Some(11));
-    assert_eq!(rattle_json::to_string(&map).unwrap(), r#"{"a":2}"#);
-}
-```
+With cargo, clone `rattle-json` beside this repository and use `rattle_indexmap = { path = "../rattle-indexmap" }`.
 
 ## How it works
 
-The entries are in a list, in order. A separate table says where in the list a key is, and never holds the key itself.
+The entries are in a list, in order. A table beside it says where in the list a key is. It holds positions and hashes, and never a key.
 
 ```mermaid
 %%{init: {"flowchart": {"defaultRenderer": "elk"}} }%%
 flowchart TD
     key[/"a key"/] -->|"SipHash-1-3 with random keys"| hash["its hash"]
-    hash --> slot["a slot of the table"]
-    slot -->|"top bits of the hash differ"| after["the slot after it"]
-    after --> slot
-    slot -->|"they agree"| entry["the entry at that position in the list"]
+    hash -->|"low bits"| head["the last position of its chain"]
+    head --> same{"do 32 bits of the hash agree?"}
+    same -->|"no"| before["the chain's position before it"]
+    before --> same
+    same -->|"yes"| entry["the entry at that position"]
     entry -->|"same key"| found(["its value"])
-    entry -->|"another key"| after
-    slot -->|"empty"| none(["not in the map"])
+    entry -->|"another key"| before
+    before -->|"there is none"| none(["not in the map"])
     none -.->|"insert"| push["a new entry at the end of the list"]
     class key source
-    class hash,slot,after,entry,push step
+    class hash,head,same,before,entry,push step
     class found,none output
     classDef source fill:#2a4858,stroke:#00f0ff,color:#e0e0e0
     classDef step fill:#1a1a2a,stroke:#8888cc,color:#c0c0c0
     classDef output fill:#1a3a2a,stroke:#00ff88,color:#e0e0e0
 ```
 
+| | |
+|---|---|
+| Find | `get`, `get_mut`, `get_index`, `get_index_of`, `get_full`, `get_key_value`, `contains_key`, `first`, `last`, `binary_search_keys` |
+| Add | `insert`, `insert_full`, `insert_sorted`, `insert_before`, `shift_insert`, `extend`, `append` |
+| Remove | `shift_remove`, which keeps the order, `swap_remove`, which puts the last entry in the gap, those by index, `pop`, `drain`, `retain`, `truncate`, `split_off`, `clear` |
+| Order | `sort_keys`, `sort_by`, `sort_by_key`, `sort_unstable_by`, `sorted_by`, `reverse`, `move_index`, `swap_indices` |
+| Entries | `or_insert`, `or_insert_with`, `or_insert_with_key`, `or_default`, `and_modify`, `key`, `index`, and `get`, `get_mut`, `insert`, `into_mut`, `shift_remove`, `swap_remove` of an occupied one |
+| Sets | The same where it makes sense, and `union`, `intersection`, `difference`, `symmetric_difference`, `is_subset`, `is_superset`, `is_disjoint`, `replace`, `shift_take`, `swap_take` |
+| JSON | With [rattle_json](https://github.com/ChrisPachulski/rattle-json), a map is an object and a set an array, in order |
+
 ## Tests
 
-Run on x86-64 Linux, with Rattle at commit `3237c1496` and cargo 1.96.1:
+```sh
+bazel test //:rattle_indexmap_test   # the unit tests, built and proved by Rattle
+cargo test                           # the same, built by rustc
+(cd oracle && cargo test --release)  # against the real crate
+```
 
-| Command | What it runs | Result |
-|---|---|---|
-| `cargo test` | 9 unit tests | all passed |
-| `bazel test //:rattle_indexmap_test` | the 9 unit tests, compiled by Rattle | all passed |
-| `cargo test --release` in `oracle/` | 3 tests against indexmap 2.14.2: about 3 million random operations, 200,000 comparisons of maps and 200,000 JSON texts | all passed |
-| `bazel run //bench:bench_indexmap`, `cargo run --release` in `bench/` | 4 fixed workloads | the same checksums from both compilers |
+| | Passed |
+|---|---|
+| Unit tests, Rattle and rustc | 14 of 14 with each |
+| Oracle, rustc | 6 of 6 against indexmap 2.15.0: 3,002,097 operations on a map, 1,500,043 that sort, move and take (129,979 of them panic in both), 600,007 on sets, 1,000,011 on `native::IndexMap`, 200,000 comparisons of maps and 200,000 JSON texts |
 
-`oracle/` gets the crates it compares with from crates.io. The library and its own tests don't need those, only [rattle_json] in `../rattle-json`. The benchmarks are there for your own measurements; this page makes no claim about speed.
+Run with Rattle at commit `3237c1496`, Bazel 9.3.1 and rustc 1.96.1.
 
-Rattle needs Linux on x86-64. A build that proves also proves every crate below, the standard library too. Rattle's README asks for 16 GiB of memory. To compile without proving, add `--output_groups=code`.
+[bench/RESULTS.md](bench/RESULTS.md) has timings against indexmap. Built by Rattle it takes 62% to 97% of the
+time of indexmap built by rustc for most work on text keys, but 18% longer for `shift_remove` from a large map, 80% longer for looking up
+`u64` keys in one, and 44% longer to iterate. A port of indexmap with a faster hash that has no random keys beats it at most things.
 
 ## Proof status
 
-**Memory safety is proved.** `bazel build //:rattle_indexmap` passes with Rattle's proofs on, for the library and for its tests, with no added axioms, and so does rattle_json, which it depends on. For `.rs` files that means no undefined behavior, and nothing more: the code may still panic, run forever or give a wrong answer. There are no contracts about what the functions return; only the tests speak to that. The proof covers what Rattle builds, not what rustc builds. The programs in `bench/` and the test runner are built with `proved = False`.
+`bazel build` proves this library, with no axiom and nothing left out. All of it has no undefined behaviour, as far as Rattle's own
+assumptions hold (see its docs). A contract sees a map as the list of its pairs, in order, and [specs/Lib.antt](specs/Lib.antt) says the rest.
+
+**`IndexMap`**, for any key type, even one whose `==` and hash make no sense:
+
+| | What is proved |
+|---|---|
+| `insert` | Either one entry has the new value, with its old place and key, and the old value is returned. Or the new pair is at the end, `None` is returned, and the rest is as it was. |
+| `shift_remove`, `swap_remove` | The value returned was that of one entry. Only that one is gone, and the others are in order, or the last is in its place. With `None`, nothing changed. |
+| `shift_remove_index`, `swap_remove_index`, `get_index` | The same, for the entry at that position. `None` only if there is none. |
+| `get`, `get_mut` | The value is one of the map's, and only that one can change. |
+| `iter`, `into_iter` | They give the pairs in order, from either end. |
+| `entry`, then `or_insert`, `or_insert_with`, `or_default` | The value of one entry, which alone can change, or a new pair at the end that starts with the value given. |
+
+Code written in Rust's dialect may have a `Hash` that is wrong, so this can't say *which* entry is found. **`native::IndexMap`** can. It is a
+smaller map on the same entries and table, for Rattle's own `Hash` and `Eq`, whose laws are proved:
+
+| | What is proved |
+|---|---|
+| `get`, `get_index_of` | The value and the position of the key, or `None` if the map lacks it |
+| `insert` | `put`: the key's value is replaced in its place, or the pair goes to the end |
+| `shift_remove`, `swap_remove` | That key is gone, and no other |
+| `entry`, then `or_insert` and its like | The key's value, or the new one at the end |
+| `iter` | No two keys are equal |
+
+These have the premise that std's `HashMap` has: the hasher gives a key the same number each time. That is proved for `FoldState`, Rattle's default.
+It can't be shown for `RandomState`, which says nothing of its numbers. [example/](example/src/lib.rt) proves two small facts from these contracts.
+
+Not proved, beyond the absence of undefined behaviour: `IndexSet`, sorting, `drain`, `retain`, `extend`, `==`, and the other methods in
+`more.rs` and `traits.rs`, `or_insert_with_key`, `and_modify`, `iter_mut`, the JSON, and that the hash is SipHash. The oracle covers those. No proof says how
+long anything takes.
+
+Cargo builds `src/plain/`, a copy of the `.rt` files without the contracts. A test in `oracle/` compares them.
 
 ## Limits
 
-- There is no `IndexSet`, no choice of hasher, and no sorting, draining, slicing or `insert_before`.
-- Lookups go through the trait `Lookup`. They take `&str`, a reference to the key, or a reference to a sized type that the key borrows as. Other unsized forms, such as `&[u8]` for a `Vec<u8>`, don't compile.
-- It depends on rattle_json.
+- Lookups take `&str`, a reference to the key, or one to a sized type that the key borrows as. `&[u8]` for a `Vec<u8>` doesn't compile.
+  `native::IndexMap` takes only a reference to the key.
+- A map holds fewer than 4,294,967,295 entries, and panics at the next.
+- You can't choose the hasher of `IndexMap`. `native::IndexMap` takes one.
+- Each method that changes the order, and `drain`, `retain` and `insert_before`, goes over the whole map.
+- With rustc, if a closure given to `sort_by`, `retain` or their like panics, the map is empty afterwards. indexmap keeps the entries.
+- There are no slices of entries, no `splice`, `extract_if`, `get_disjoint_mut`, `raw_entry`, parallel iterators or set operators such as `&a | &b`.
 
-## Credits
+## Licence and credits
 
-The API and the semantics are those of indexmap, by bluss, Josh Stone and its contributors. This crate is not connected with those projects.
-
-## License
-
-MIT. Some short methods are under the MIT License of indexmap: see [NOTICE](NOTICE).
-
-[Rattle]: https://github.com/anthropics/rattle
-[rattle_json]: ../rattle-json
+MIT: see [LICENSE](LICENSE). The names and behaviour are those of indexmap, by bluss, Josh Stone and its contributors. Some of the
+specification follows that of Rattle's standard library. See [NOTICE](NOTICE). Rattle is a separate project under the Apache License 2.0.

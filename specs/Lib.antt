@@ -1,0 +1,246 @@
+-- What the contracts of `src/` say.
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleOwnership.References use MutValue, RefValue
+from RattleGenerated.Prelude use Lift, List, None, Option, Some, length, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.rattle_indexmap.types use table-Link as Link, table-Node as Node, table-Table as Table, raw-Raw as Raw
+from native.Bool use ltb
+from Rattle.alloc.specs.Vec use swap_remove
+from Rattle.core.specs.Traits.Hash use IsFunction
+from native.List use drop, get_elem?, get_or, set, take
+from std.Bool use Bool, cond, false, true
+from std.List use [], map, ◌++◌, ◌∷◌
+from std.Bool use cond
+from std.Logic use inl, inr
+
+-- ---- The table, which says where a key may be
+
+-- Which chain a hash is in, of so many.
+unfoldable pub home : (count hash : ℕ) → ℕ
+home count hash = bit_and hash (count - 1)
+
+unfoldable pub tag : (hash : ℕ) → ℕ
+tag hash = hash / 2 ^ 32 % 2 ^ 32
+
+abbrev pub link : (hash position : ℕ) → Link
+link hash position = record { tag = tag hash; end = position + 1 }
+
+abbrev pub end_of_chain : Link
+end_of_chain = record { tag = 0; end = 0 }
+
+abbrev pub hashes : List Node → List ℕ
+hashes = map (λ node. node.hash)
+
+abbrev pub hashes_of : Table → List ℕ
+hashes_of it = hashes it.nodes
+
+abbrev pub next_at : List Node → (position : ℕ) → Link
+next_at nodes position = (get_or nodes position (record { hash = 0; next = end_of_chain })).next
+
+-- The link leads to the last of the first `count` positions whose hash is in this chain. It knows nothing of `skipped`.
+pub record IsLast (size : ℕ) (all : List ℕ) (chain count skipped : ℕ) (it : Link) : Type 0 where
+  pub inside : it.end ≤ count
+  pub is_one : 0 < it.end
+      → (home size (get_or all (it.end - 1) 0) ≡ chain) × (tag (get_or all (it.end - 1) 0) ≡ it.tag) × (it.end - 1 ≢ skipped)
+  pub is_last : (other : ℕ) → other < count → home size (get_or all other 0) ≡ chain → other ≢ skipped → other < it.end
+
+-- Each chain has its positions among the first `count`, from the last down, but for `skipped`.
+pub record AreLinked (size : ℕ) (heads : List Link) (nodes : List Node) (all : List ℕ) (count skipped : ℕ) : Type 0 where
+  pub starts : (chain : ℕ) → chain < size → IsLast size all chain count skipped (get_or heads chain end_of_chain)
+  pub goes_on : (position : ℕ) → position < count → position ≢ skipped
+      → IsLast size all (home size (get_or all position 0)) position skipped (next_at nodes position)
+  pub has_heads : 0 < count → 0 < size
+
+abbrev pub IsLinked : List Link → List Node → List ℕ → (count skipped : ℕ) → Type 0
+IsLinked heads = AreLinked (length heads) heads
+
+abbrev pub IsTable : Table → Type 0
+IsTable it =
+    IsLinked it.heads it.nodes (hashes_of it) (length (hashes_of it)) (length (hashes_of it))
+    × (length (hashes_of it) ≤ 4294967295)
+
+abbrev pub Found {𝓁} : (passes : ℕ → Bool → Type 𝓁) → List ℕ → (position : ℕ) → Type 𝓁
+Found passes all position = Lift {0, 𝓁} (position < length all) × passes position true
+
+-- No position from `start` on has this hash and passes.
+abbrev pub IsAbsent {𝓁} : (passes : ℕ → Bool → Type 𝓁) → List ℕ → (hash start : ℕ) → Type 𝓁
+IsAbsent passes all hash start =
+    (position : ℕ) → start ≤ position → position < length all → get_or all position 0 ≡ hash → passes position false
+
+-- A walk down the chain of this hash has come to this link: what passes isn't after it.
+abbrev pub Walks {𝓁} : (passes : ℕ → Bool → Type 𝓁) → (size : ℕ) → List ℕ → (hash : ℕ) → Link → Type 𝓁
+Walks passes size all hash it =
+    Lift {0, 𝓁} (it.end ≤ length all × (0 < it.end
+      → (home size (get_or all (it.end - 1) 0) ≡ home size hash) × (tag (get_or all (it.end - 1) 0) ≡ it.tag)))
+    × IsAbsent passes all hash it.end
+
+abbrev pub lowered : (removed : ℕ) → Link → Link
+lowered removed it = record { tag = it.tag; end = cond (ltb (removed + 1) it.end) (it.end - 1) it.end }
+
+-- ---- Lists
+
+abbrev pub without : {A : Type 0} → (at : ℕ) → List A → List A
+without at list = take at list ++ drop (at + 1) list
+
+-- ---- The entries beside the table
+
+abbrev pub IsRaw : {K V : Type 0} → Raw K V → Type 0
+IsRaw it = IsTable it.table × (length it.entries ≡ length (hashes_of it.table))
+
+-- The key at this position was asked about, and this is the answer.
+abbrev pub Asks {𝓁} : {K V : Type 0} → (answers : RefValue K → Bool → Type 𝓁) → List (K × V) → (position : ℕ) → Bool → Type 𝓁
+Asks {K} {V} answers entries position answer =
+    (key : K) × (value : V) × Lift {0, 𝓁} (get_elem? entries position ≡ Some (key, value)) × answers (record { now = key }) answer
+
+abbrev pub HasOne {𝓁} : {K V : Type 0} → (answers : RefValue K → Bool → Type 𝓁) → List (K × V) → (position : ℕ) → Type 𝓁
+HasOne answers entries position = Asks answers entries position true
+
+-- No key that has this hash is the one.
+abbrev pub HasNo {𝓁} : {K V : Type 0} → (answers : RefValue K → Bool → Type 𝓁) → List (K × V) → (hashes : List ℕ) → (hash : ℕ) → Type 𝓁
+HasNo answers entries hashes hash =
+    (position : ℕ) → position < length hashes → get_or hashes position 0 ≡ hash → Asks answers entries position false
+
+-- ---- The map. A contract sees it as its entries, in order.
+
+mod _ {K V : Type 0} where
+  -- What is left of the entries without the one at this position: the others in order, or the last one in its place.
+  abbrev pub shifting : (position : ℕ) → K × V → List (K × V) → List (K × V)
+  shifting position _ entries = without position entries
+
+  abbrev pub swapping : (position : ℕ) → K × V → List (K × V) → List (K × V)
+  swapping position entry entries = swap_remove entries position entry
+
+  -- `get_index`
+  abbrev pub IsAt : List (K × V) → (position : ℕ) → Option (RefValue K × RefValue V) → Type 0
+  IsAt entries position (Some (key, value)) = get_elem? entries position ≡ Some (key.now, value.now)
+  IsAt entries position None = length entries ≤ position
+
+  -- Removing at a position.
+  abbrev pub Takes : (leaves : ℕ → K × V → List (K × V) → List (K × V)) → (position : ℕ) → (old new : List (K × V))
+      → Option (K × V) → Type 0
+  Takes leaves position old new (Some entry) = (get_elem? old position ≡ Some entry) × (new ≡ leaves position entry old)
+  Takes leaves position old new None = length old ≤ position × (new ≡ old)
+
+  -- Removing a key. What is given is the value of one entry, and only that entry is gone.
+  abbrev pub Removes : (leaves : ℕ → K × V → List (K × V) → List (K × V)) → (old new : List (K × V)) → Option V → Type 0
+  Removes leaves old new (Some value) =
+      (position : ℕ) × (own : K) × (get_elem? old position ≡ Some (own, value)) × (new ≡ leaves position (own, value) old)
+  Removes leaves old new None = new ≡ old
+
+  -- `insert`: one entry has another value now, and keeps its place and its key, or a new one is at the end.
+  abbrev pub Inserts : K → V → (old new : List (K × V)) → Option V → Type 0
+  Inserts key value old new (Some was) =
+      (position : ℕ) × (own : K) × (get_elem? old position ≡ Some (own, was)) × (new ≡ set old position (own, value))
+  Inserts key value old new None = new ≡ old ++ [ (key, value) ]
+
+  abbrev pub Reads : List (K × V) → Option (RefValue V) → Type 0
+  Reads entries (Some value) = (position : ℕ) × (own : K) × (get_elem? entries position ≡ Some (own, value.now))
+  Reads entries None = ⊤
+
+  abbrev pub LendsValue : (old new : List (K × V)) → Option (MutValue V) → Type 0
+  LendsValue old new (Some value) =
+      (position : ℕ) × (own : K) × (get_elem? old position ≡ Some (own, value.old)) × (new ≡ set old position (own, value.new))
+  LendsValue old new None = new ≡ old
+
+-- ---- An entry: the map, and where the key is, or the key that the map lacks
+
+pub record Place (K V : Type 0) : Type 0 where
+  pub map : MutValue (List (K × V))
+  pub at : ℕ ⊎ K
+
+mod _ {K V : Type 0} where
+  -- `entry`: a position in the map, or this key.
+  abbrev pub IsPlace : List (K × V) → (key : K) → ℕ ⊎ K → Type 0
+  IsPlace entries key (inl position) = position < length entries
+  IsPlace entries key (inr new) = new ≡ key
+
+  -- The value that an entry gives. It starts as one that `is_start` holds of if the key is new, which then is at the end.
+  abbrev pub Gives {𝓁} : (is_start : V → Type 𝓁) → (map : MutValue (List (K × V))) → ℕ ⊎ K → MutValue V → Type 𝓁
+  Gives is_start map (inl position) value = Lift {0, 𝓁}
+      ((own : K) × (get_elem? map.old position ≡ Some (own, value.old)) × (map.new ≡ set map.old position (own, value.new)))
+  Gives is_start map (inr key) value = Lift {0, 𝓁} (map.new ≡ map.old ++ [ (key, value.new) ]) × is_start value.old
+
+-- ---- Keys. A `test` says whether a key is the one that is sought.
+
+mod _ {K V : Type 0} where
+  abbrev pub KeyAt : List (K × V) → (position : ℕ) → K → V → Type 0
+  KeyAt entries position key value = get_elem? entries position ≡ Some (key, value)
+
+  -- Adapted from Rattle's library/std/specs/Collections/Hashed.antt (Apache-2.0, see NOTICE); changed.
+  abbrev pub value_of : (test : K → Bool) → List (K × V) → Option V
+  value_of test [] = None
+  value_of test (entry ∷ rest) = cond (test entry.0) (Some entry.1) (value_of test rest)
+
+  abbrev pub one_later : Option ℕ → Option ℕ
+  one_later None = None
+  one_later (Some at) = Some (1 + at)
+
+  abbrev pub position : (test : K → Bool) → List (K × V) → Option ℕ
+  position test [] = None
+  position test (entry ∷ rest) = cond (test entry.0) (Some 0) (one_later (position test rest))
+
+  -- `insert`: the key keeps its place, or is new and goes to the end.
+  abbrev pub put : (eq : K → K → Bool) → K → V → List (K × V) → List (K × V)
+  put eq key value [] = [ (key, value) ]
+  put eq key value (entry ∷ rest) = cond (eq key entry.0) ((entry.0, value) ∷ rest) (entry ∷ put eq key value rest)
+
+  -- `shift_remove`
+  abbrev pub erase : (test : K → Bool) → List (K × V) → List (K × V)
+  erase test [] = []
+  erase test (entry ∷ rest) = cond (test entry.0) rest (entry ∷ erase test rest)
+
+  -- `swap_remove`: the last entry goes where the key was.
+  abbrev pub drop_at : List (K × V) → Option (K × V) → Option ℕ → List (K × V)
+  drop_at entries (Some entry) (Some at) = swap_remove entries at entry
+  drop_at entries _ _ = entries
+
+  abbrev pub erase_swapping : (test : K → Bool) → List (K × V) → List (K × V)
+  erase_swapping test entries = elim (position test entries) [
+      | Some at ↦ drop_at entries (get_elem? entries at) (Some at)
+      | None ↦ entries
+    ]
+
+  abbrev pub AreDistinct : (eq : K → K → Bool) → List (K × V) → Type 0
+  AreDistinct eq entries =
+      (p q : ℕ) (a b : K) (x y : V) → KeyAt entries p a x → KeyAt entries q b y → eq a b ≡ true → p ≡ q
+
+  abbrev pub IsFound : (test : K → Bool) → List (K × V) → (position : ℕ) → Type 0
+  IsFound test entries position = (key : K) × (value : V) × KeyAt entries position key value × (test key ≡ true)
+
+  abbrev pub IsNowhere : (test : K → Bool) → List (K × V) → Type 0
+  IsNowhere test entries = (position : ℕ) (key : K) (value : V) → KeyAt entries position key value → test key ≡ false
+
+  -- Each entry's hash is one that its key may have.
+  abbrev pub AreHashed : (may_have : K → ℕ → Type 0) → List (K × V) → (hashes : List ℕ) → Type 0
+  AreHashed may_have entries hashes =
+      (position : ℕ) (key : K) (value : V) → KeyAt entries position key value → may_have key (get_or hashes position 0)
+
+  abbrev pub IsKept : (eq : K → K → Bool) → (may_have : K → ℕ → Type 0) → Raw K V → Type 0
+  IsKept eq may_have it =
+      IsRaw it × (AreHashed may_have it.entries (hashes_of it.table) × (IsFunction may_have → AreDistinct eq it.entries))
+
+  abbrev pub IsNew : (eq : K → K → Bool) → (may_have : K → ℕ → Type 0) → List (K × V) → K → (hash : ℕ) → Type 0
+  IsNew eq may_have entries key hash = may_have key hash × (IsFunction may_have → IsNowhere (eq key) entries)
+
+mod _ {K V : Type 0} where
+  -- Only this position has the key.
+  abbrev pub IsOnly : (test : K → Bool) → List (K × V) → (position : ℕ) → Type 0
+  IsOnly test entries position =
+      (other : ℕ) (key : K) (value : V) → KeyAt entries other key value → test key ≡ true → other ≡ position
+
+  -- What a search gives: a number that the key may hash to, and where the key is.
+  pub record Finds (eq : K → K → Bool) (may_have : K → ℕ → Type 0) (entries : List (K × V)) (key : K) (hash : ℕ)
+      (found : Option ℕ) : Type 0 where
+    pub is_hash : may_have key hash
+    pub inside : (at : ℕ) → found ≡ Some at → at < length entries
+    pub some : (at : ℕ) → found ≡ Some at → IsFound (eq key) entries at
+    pub only : (at : ℕ) → found ≡ Some at → IsFunction may_have → IsOnly (eq key) entries at
+    pub none : found ≡ None → IsFunction may_have → IsNowhere (eq key) entries
+
+-- The value that is there, or else one that the predicate holds of.
+abbrev pub StartsAs {𝓁} : {V : Type 0} → (is_start : V → Type 𝓁) → (there : Option V) → V → Type 𝓁
+StartsAs is_start (Some was) value = Lift {0, 𝓁} (value ≡ was)
+StartsAs is_start None value = is_start value
+
+abbrev pub now_of : {V : Type 0} → Option (RefValue V) → Option V
+now_of None = None
+now_of (Some value) = Some value.now

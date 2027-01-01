@@ -1,0 +1,139 @@
+//! The entries of a map, in order, with the table that finds them. It knows nothing of hashing or of `==`.
+//! `plain/raw.rs` is the same code for cargo.
+
+#![dialect(Rust)]
+
+ghost { from Rattle.rattle_indexmap.specs use Asks, HasNo, HasOne, IsRaw, hashes_of, without };
+ghost { from native.List use get_elem? };
+ghost { from Rattle.alloc.specs.Vec use swap_remove };
+
+use std::marker::Unconditional;
+
+use crate::table::Table;
+
+#[derive(Clone)]
+pub(crate) struct Raw<K, V> {
+    pub(crate) entries: Vec<(K, V)>,
+    table: Table,
+}
+
+/// An entry that is out of the map for a while. Its hash is kept, so that no key is hashed again.
+pub(crate) struct Bucket<K, V> {
+    hash: u64,
+    pub(crate) key: K,
+    pub(crate) value: V,
+}
+
+impl<K, V> Raw<K, V> {
+    pub(crate) fn new() -> Raw<K, V>
+        ensures { IsRaw result × (result.entries ≡ []) × (hashes_of result.table ≡ []) }
+    {
+        Raw { entries: Vec::new(), table: Table::new() }
+    }
+
+    /// The position of an entry with this hash whose key is the one.
+    #[inline]
+    pub(crate) fn find<F: Fn(&K) -> bool + Unconditional>(&self, hash: u64, is_key: F) -> Option<usize>
+        requires { IsRaw self.now }
+        ensures some { (position : ℕ) → result ≡ Some position → HasOne (F-Fn.post is_key) self.now.entries position }
+        ensures none { result ≡ None → HasNo (F-Fn.post is_key) self.now.entries (hashes_of self.now.table) hash }
+    {
+        let entries = self.entries.as_slice();
+        self.table.find(hash, |position: usize| -> bool
+            ensures { Asks (F-Fn.post is_key.now) entries.now position result }
+        {
+            is_key(&entries[position].0)
+        })
+    }
+
+    /// Adds an entry whose key isn't there.
+    #[inline]
+    pub(crate) fn push(&mut self, hash: u64, key: K, value: V)
+        requires { IsRaw self.old }
+        ensures is { IsRaw self.new }
+        ensures entries { self.new.entries ≡ self.old.entries ++ [ (key, value) ] }
+        ensures hashes { hashes_of self.new.table ≡ hashes_of self.old.table ++ [ hash ] }
+    {
+        self.table.push(hash);
+        self.entries.push((key, value));
+    }
+
+    /// Removes an entry, and moves those after it up by one.
+    pub(crate) fn take_shifting(&mut self, position: usize) -> (K, V)
+        requires { IsRaw self.old × position < length self.old.entries }
+        ensures is { IsRaw self.new }
+        ensures gives { get_elem? self.old.entries position ≡ Some result }
+        ensures entries { self.new.entries ≡ without position self.old.entries }
+        ensures hashes { hashes_of self.new.table ≡ without position (hashes_of self.old.table) }
+    {
+        self.table.remove_shifting(position);
+        self.entries.remove(position)
+    }
+
+    /// Removes an entry, and puts the last one in its place.
+    pub(crate) fn take_swapping(&mut self, position: usize) -> (K, V)
+        requires { IsRaw self.old × position < length self.old.entries }
+        ensures is { IsRaw self.new }
+        ensures gives { get_elem? self.old.entries position ≡ Some result }
+        ensures entries { self.new.entries ≡ swap_remove self.old.entries position result }
+        ensures hashes { hashes_of self.new.table ≡ swap_remove (hashes_of self.old.table) position 0 }
+    {
+        self.table.remove_swapping(position);
+        self.entries.swap_remove(position)
+    }
+
+    /// Lets `change` do what it will with the entries, and then finds them where they are.
+    pub(crate) fn rearrange<R, F: FnOnce(&mut Vec<Bucket<K, V>>) -> R + Unconditional>(&mut self, change: F) -> R
+        ensures { IsRaw self.new }
+    {
+        let mut buckets: Vec<Bucket<K, V>> = Vec::with_capacity(self.entries.len());
+        let mut position = 0;
+        for (key, value) in std::mem::take(&mut self.entries) {
+            buckets.push(Bucket { hash: self.table.hash_at(position), key, value });
+            position += 1;
+        }
+        // If `change` panics, the map is empty.
+        self.table.clear();
+        let result = change(&mut buckets);
+        self.add_all(buckets);
+        result
+    }
+
+    /// Adds entries whose keys aren't there.
+    pub(crate) fn add_all(&mut self, buckets: Vec<Bucket<K, V>>)
+        requires { IsRaw self.old }
+        ensures { IsRaw self.new }
+    {
+        self.reserve(buckets.len());
+        for bucket in buckets {
+            self.push(bucket.hash, bucket.key, bucket.value);
+        }
+    }
+
+    pub(crate) fn clear(&mut self)
+        ensures { IsRaw self.new × (self.new.entries ≡ []) × (hashes_of self.new.table ≡ []) }
+    {
+        self.table.clear();
+        self.entries.clear();
+    }
+
+    pub(crate) fn reserve(&mut self, more: usize)
+        requires { IsRaw self.old }
+        ensures is { IsRaw self.new }
+        ensures entries { self.new.entries ≡ self.old.entries }
+        ensures hashes { hashes_of self.new.table ≡ hashes_of self.old.table }
+    {
+        self.entries.reserve(more);
+        self.table.reserve(more);
+    }
+}
+
+impl<K, V> Bucket<K, V> {
+    pub(crate) fn new(hash: u64, key: K, value: V) -> Bucket<K, V> {
+        Bucket { hash, key, value }
+    }
+
+    pub(crate) fn into_entry(self) -> (K, V) {
+        (self.key, self.value)
+    }
+}
