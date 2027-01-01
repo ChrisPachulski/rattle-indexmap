@@ -1,0 +1,14 @@
+module(name = "rattle_indexmap", version = "0.1.0")
+
+# A checkout of https://github.com/anthropics/rattle beside this folder.
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)
+
+bazel_dep(name = "rattle_json")
+local_path_override(
+    module_name = "rattle_json",
+    path = "../rattle-json",
+)

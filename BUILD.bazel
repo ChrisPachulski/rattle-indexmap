@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "rattle_indexmap",
+    # The statics in src/hash.rs need the layouts of std's OnceLock and AtomicU64.
+    const_eval = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle_json//:rattle_json",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "rattle_indexmap_test",
+    crate = ":rattle_indexmap",
+    proved = False,
+)

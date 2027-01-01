@@ -1,0 +1,21 @@
+# Compares rattle_indexmap with the crates it replaces. For rustc only.
+[package]
+name = "oracle_indexmap"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Differential tests of rattle_indexmap"
+publish = false
+
+# A workspace of its own, so that its crates stay out of the library's.
+[workspace]
+
+# As in Rattle, where arithmetic that overflows panics in every build.
+[profile.release]
+overflow-checks = true
+
+[dependencies]
+rattle_indexmap = { path = ".." }
+rattle_json = { path = "../../rattle-json" }
+indexmap = { version = "=2.14.2", features = ["serde"] }
+serde_json = "=1.0.157"

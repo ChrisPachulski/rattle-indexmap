@@ -1,0 +1,10 @@
+[package]
+name = "rattle_indexmap"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Insertion-ordered map: a replacement for indexmap"
+publish = false
+
+[dependencies]
+rattle_json = { path = "../rattle-json" }

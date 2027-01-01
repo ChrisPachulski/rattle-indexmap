@@ -1,0 +1,2 @@
+# Your own options, such as --override_module=rattle=<path>. Not in git.
+try-import %workspace%/user.bazelrc
