@@ -4,7 +4,6 @@ use rattle_indexmap::native::IndexMap;
 use std::hash::FoldState;
 
 /// The last value that a key was given is the one it has.
-#[unconfined]
 pub fn last_wins(key: u32, first: u8, last: u8) -> Option<u8>
     ensures { result ≡ Some last }
 {
@@ -18,7 +17,6 @@ pub fn last_wins(key: u32, first: u8, last: u8) -> Option<u8>
 }
 
 /// A key that is given another value stays before those that came after it.
-#[unconfined]
 pub fn keeps_its_place(early: u32, late: u32) -> Option<usize>
     requires { early ≢ late }
     ensures { result ≡ Some 1 }

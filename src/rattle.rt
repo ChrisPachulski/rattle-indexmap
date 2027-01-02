@@ -1,0 +1,34 @@
+//! A hash map and a hash set that keep insertion order: a replacement for most of `indexmap` 2.
+//!
+//! [`IndexMap`] and [`IndexSet`] have indexmap's names, order and removal semantics, and compare equal
+//! without regard to order as indexmap's do. With `rattle_json` they are written and read as JSON objects
+//! and arrays whose members keep their order.
+
+// The root for Rattle. Cargo's is lib.rs, with the same names. A root that ends in .rs would let every function
+// here do any IO as far as a proof can tell, so a program in plain Rattle could not call them.
+
+#![targets("x86_64-linux")]
+
+mod ends;
+mod entry;
+mod hash;
+mod iter;
+mod json;
+mod lookup;
+mod map;
+mod more;
+mod raw;
+pub mod native;
+mod set;
+mod set_more;
+mod start;
+mod table;
+// The unit tests are in cargo's root: see BUILD.bazel.
+mod traits;
+
+pub use entry::{Entry, OccupiedEntry, VacantEntry};
+pub use iter::{IntoIter, Iter, IterMut};
+pub use lookup::Lookup;
+pub use map::IndexMap;
+pub use set::IndexSet;
+pub use set_more::{SetIntoIter, SetIter};

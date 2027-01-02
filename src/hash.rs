@@ -3,10 +3,7 @@
 //! It is written out here so that text, the usual key, is hashed in one go. The standard library's
 //! hasher is given the text and then a byte that ends it, and has to be ready for more after each.
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hash, Hasher};
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::hash::{Hash, Hasher};
 
 /// What `str` adds after its bytes, so that `("ab", "c")` and `("a", "bc")` differ.
 const END_OF_TEXT: u64 = 0xff;
@@ -19,18 +16,9 @@ pub struct Keys {
 }
 
 impl Keys {
-    /// Random for the process, and different for each map.
-    pub(crate) fn new() -> Keys {
-        static RANDOM: OnceLock<(u64, u64)> = OnceLock::new();
-        static MAPS: AtomicU64 = AtomicU64::new(0);
-        let (first, second) = *RANDOM.get_or_init(|| {
-            let random = RandomState::new();
-            (random.hash_one(0u64), random.hash_one(1u64))
-        });
-        Keys {
-            first: first.wrapping_add(MAPS.fetch_add(1, Ordering::Relaxed)),
-            second,
-        }
+    /// These numbers. Whoever can guess them can pick keys that all land in one chain.
+    pub(crate) fn of(first: u64, second: u64) -> Keys {
+        Keys { first, second }
     }
 
     pub(crate) fn hash<T: Hash>(&self, value: &T) -> u64 {

@@ -1,0 +1,51 @@
+-- The goals of `src/ends.rt`.
+from RattleGenerated.Prelude use ThisTarget
+
+mod Ends ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.alloc.specs.Vec use swap_remove
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_end, at_set_same
+from Rattle.rattle_indexmap.crate.needs use
+    ends-impl-IndexMap-K-V-2-insert_full-returns-clause-place-goal, ends-impl-IndexMap-K-V-pop-returns-goal
+from Rattle.rattle_indexmap.specs use Pops, Takes, swapping
+from native.List use get_elem?, get_or, length, set, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- All but the last element, and then that one. What is written in its place doesn't matter.
+cut : {A : Type 0} (list : List A) (at : ℕ) (y x : A) → at + 1 ≡ length list → get_elem? list at ≡ some x
+    → list ≡ take at (set list at y) ++ [ x ]
+cut [] _ _ _ size _ = absurd (omega only size)
+cut (_ ∷ []) zero _ _ _ found = grind only found
+cut (_ ∷ (_ ∷ _)) zero _ _ size _ = absurd (omega only size)
+cut (first ∷ rest) (suc at) y x size found = ap (first ∷◌) (cut rest at y x (omega only size) found)
+
+last_goes : {A : Type 0} (list : List A) (at : ℕ) (x : A) → at + 1 ≡ length list → get_elem? list at ≡ some x
+    → list ≡ swap_remove list at x ++ [ x ]
+last_goes list at x size found =
+    let last : at ≡ length list - 1 = omega only size in
+    subst (λ it. list ≡ take it (set list at (get_or list it x)) ++ [ x ]) last (cut list at (get_or list at x) x size found)
+
+pops : {K V : Type 0} (old new : List (K × V)) (at : ℕ) (result : Option (K × V))
+    → at + 1 ≡ length old
+    → Takes swapping at old new result
+    → Pops old new result
+pops old new at (some entry) size (found, is) =
+    last_goes old at entry size found ∙ ap (λ list. list ++ [ entry ]) (sym is)
+pops old new at none size (outside, _) = absurd (omega only (size, outside))
+
+pub ends-impl-IndexMap-K-V-pop-returns {𝓁} : ends-impl-IndexMap-K-V-pop-returns-goal {𝓁}
+ends-impl-IndexMap-K-V-pop-returns generics known =
+    pops known.args.self.old known.args.self.new known.in_ok-checked_sub.field-0 known.swap_remove_index.result
+      (grind only (known.checked_sub.ensures.value, known.in_ok-checked_sub.is, known.len.ensures.value))
+      known.swap_remove_index.ensures.value
+
+pub ends-impl-IndexMap-K-V-2-insert_full-returns-clause-place {𝓁} : ends-impl-IndexMap-K-V-2-insert_full-returns-clause-place-goal {𝓁}
+ends-impl-IndexMap-K-V-2-insert_full-returns-clause-place generics known = elim known.match-found.branch [
+  | inl way ↦ (way.element-value.value.0, grind (auto, at_set_same))
+  | inr way ↦ (known.args.key, grind (auto, at_end))
+]

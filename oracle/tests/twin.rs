@@ -44,7 +44,7 @@ fn code(text: &str) -> String {
             rest = &rest[end..];
             continue;
         }
-        if !trimmed.starts_with("//") && !trimmed.starts_with("#![dialect") && trimmed != "#[total]" && !trimmed.starts_with("#[keyed_by") && !trimmed.starts_with("#[derive(Drop") && !trimmed.starts_with("use std::marker::") {
+        if !trimmed.starts_with("//") && !trimmed.starts_with("#![dialect") && trimmed != "#[total]" && trimmed != "#[unconfined]" && !trimmed.starts_with("#[keyed_by") && !trimmed.starts_with("#[derive(Drop") && !trimmed.starts_with("use std::marker::") {
             out.push_str(&trimmed.replace("final fn", "fn").replace("<level m>", "").replace(" + Unconditional", "").replace(" + Drop", "").replace("V: Drop", "V"));
         }
         rest = rest.get(line.len() + 1..).unwrap_or("");
@@ -54,7 +54,7 @@ fn code(text: &str) -> String {
 
 #[test]
 fn twins_are_the_same() {
-    for name in ["entry", "iter", "map", "native", "raw", "table"] {
+    for name in ["ends", "entry", "iter", "map", "native", "raw", "set", "start", "table"] {
         let read = |path: String| std::fs::read_to_string(path).unwrap();
         let proved = read(format!("../src/{name}.rt"));
         let plain = read(format!("../src/plain/{name}.rs"));

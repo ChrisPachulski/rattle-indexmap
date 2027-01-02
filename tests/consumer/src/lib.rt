@@ -1,0 +1,41 @@
+//! A program in plain Rattle that uses the library. `bazel build` proves what it says from the library's contracts.
+
+#![targets("x86_64-linux")]
+
+use rattle_indexmap::{IndexMap, IndexSet};
+
+/// The first key that goes into a map stays its first, whatever its hash and its `==` are.
+pub fn first_in(name: u32, size: u64) -> Option<u64>
+    ensures { result ≡ Some size }
+{
+    let mut map: IndexMap<u32, u64> = IndexMap::with_seed(7, 11);
+    map.insert(name, size);
+    match map.get_index(0) {
+        Some((_, value)) => Some(*value),
+        None => None,
+    }
+}
+
+/// What was added last comes off the end, if the map hadn't got it.
+pub fn undo(map: &mut IndexMap<u32, u64>, name: u32, size: u64) -> bool
+    ensures { result ≡ true → map.new ≡ map.old }
+{
+    match map.insert(name, size) {
+        None => {
+            map.pop();
+            true
+        }
+        Some(_) => false,
+    }
+}
+
+/// What has no contract can be called too, without IO.
+pub fn others(words: &[u32]) -> usize {
+    let mut set: IndexSet<u32> = IndexSet::with_seed(1, 2);
+    for word in words {
+        set.insert(*word);
+    }
+    set.sort();
+    let copy = set.clone();
+    if copy.is_subset(&set) { set.len() } else { 0 }
+}

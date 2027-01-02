@@ -132,6 +132,35 @@ mod _ {K V : Type 0} where
       (position : ℕ) × (own : K) × (get_elem? old position ≡ Some (own, was)) × (new ≡ set old position (own, value))
   Inserts key value old new None = new ≡ old ++ [ (key, value) ]
 
+  -- The entry that was removed, and not only its value.
+  abbrev pub RemovesEntry : (leaves : ℕ → K × V → List (K × V) → List (K × V)) → (old new : List (K × V)) → Option (K × V) → Type 0
+  RemovesEntry leaves old new (Some entry) =
+      (position : ℕ) × (get_elem? old position ≡ Some entry) × (new ≡ leaves position entry old)
+  RemovesEntry leaves old new None = new ≡ old
+
+  -- With the position that it had.
+  abbrev pub RemovesAt : (leaves : ℕ → K × V → List (K × V) → List (K × V)) → (old new : List (K × V)) → Option (ℕ × K × V) → Type 0
+  RemovesAt leaves old new (Some (position, key, value)) =
+      (get_elem? old position ≡ Some (key, value)) × (new ≡ leaves position (key, value) old)
+  RemovesAt leaves old new None = new ≡ old
+
+  abbrev pub Has : List (K × V) → Option (ℕ × RefValue K × RefValue V) → Type 0
+  Has entries (Some (position, key, value)) = get_elem? entries position ≡ Some (key.now, value.now)
+  Has entries None = ⊤
+
+  abbrev pub HasPair : List (K × V) → Option (RefValue K × RefValue V) → Type 0
+  HasPair entries (Some (key, value)) = (position : ℕ) × (get_elem? entries position ≡ Some (key.now, value.now))
+  HasPair entries None = ⊤
+
+  -- `last` and `pop`
+  abbrev pub IsAtEnd : List (K × V) → Option (RefValue K × RefValue V) → Type 0
+  IsAtEnd entries (Some (key, value)) = get_elem? entries (length entries - 1) ≡ Some (key.now, value.now)
+  IsAtEnd entries None = entries ≡ []
+
+  abbrev pub Pops : (old new : List (K × V)) → Option (K × V) → Type 0
+  Pops old new (Some entry) = old ≡ new ++ [ entry ]
+  Pops old new None = (old ≡ []) × (new ≡ [])
+
   abbrev pub Reads : List (K × V) → Option (RefValue V) → Type 0
   Reads entries (Some value) = (position : ℕ) × (own : K) × (get_elem? entries position ≡ Some (own, value.now))
   Reads entries None = ⊤
@@ -140,6 +169,41 @@ mod _ {K V : Type 0} where
   LendsValue old new (Some value) =
       (position : ℕ) × (own : K) × (get_elem? old position ≡ Some (own, value.old)) × (new ≡ set old position (own, value.new))
   LendsValue old new None = new ≡ old
+
+-- ---- The set. A contract sees it as the entries of its map, whose values are all `tt`.
+
+mod _ {T : Type 0} where
+  abbrev pub Holds : List (T × ⊤) → Option (RefValue T) → Type 0
+  Holds entries (Some value) = (position : ℕ) × (get_elem? entries position ≡ Some (value.now, tt))
+  Holds entries None = ⊤
+
+  abbrev pub HasValue : List (T × ⊤) → (position : ℕ) → Option (RefValue T) → Type 0
+  HasValue entries position (Some value) = get_elem? entries position ≡ Some (value.now, tt)
+  HasValue entries position None = length entries ≤ position
+
+  abbrev pub HasLast : List (T × ⊤) → Option (RefValue T) → Type 0
+  HasLast entries (Some value) = get_elem? entries (length entries - 1) ≡ Some (value.now, tt)
+  HasLast entries None = entries ≡ []
+
+  abbrev pub PopsValue : (old new : List (T × ⊤)) → Option T → Type 0
+  PopsValue old new (Some value) = old ≡ new ++ [ (value, tt) ]
+  PopsValue old new None = (old ≡ []) × (new ≡ [])
+
+  -- `insert`: the value is new and at the end, or nothing changes.
+  abbrev pub Adds : T → (old new : List (T × ⊤)) → (is_new : Bool) → Type 0
+  Adds value old new true = new ≡ old ++ [ (value, tt) ]
+  Adds value old new false = new ≡ old
+
+  abbrev pub TakesValue : (leaves : ℕ → T × ⊤ → List (T × ⊤) → List (T × ⊤)) → (position : ℕ) → (old new : List (T × ⊤))
+      → Option T → Type 0
+  TakesValue leaves position old new (Some value) =
+      (get_elem? old position ≡ Some (value, tt)) × (new ≡ leaves position (value, tt) old)
+  TakesValue leaves position old new None = length old ≤ position × (new ≡ old)
+
+  abbrev pub TakesAny : (leaves : ℕ → T × ⊤ → List (T × ⊤) → List (T × ⊤)) → (old new : List (T × ⊤)) → Option T → Type 0
+  TakesAny leaves old new (Some value) =
+      (position : ℕ) × (get_elem? old position ≡ Some (value, tt)) × (new ≡ leaves position (value, tt) old)
+  TakesAny leaves old new None = new ≡ old
 
 -- ---- An entry: the map, and where the key is, or the key that the map lacks
 

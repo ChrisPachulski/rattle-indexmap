@@ -6,6 +6,11 @@
 //! and arrays whose members keep their order.
 
 #[cfg(all(target_os = "linux", target_env = ""))]
+mod ends;
+#[cfg(not(all(target_os = "linux", target_env = "")))]
+#[path = "plain/ends.rs"]
+mod ends;
+#[cfg(all(target_os = "linux", target_env = ""))]
 mod entry;
 #[cfg(not(all(target_os = "linux", target_env = "")))]
 #[path = "plain/entry.rs"]
@@ -34,7 +39,17 @@ pub mod native;
 #[cfg(not(all(target_os = "linux", target_env = "")))]
 #[path = "plain/native.rs"]
 pub mod native;
+#[cfg(all(target_os = "linux", target_env = ""))]
 mod set;
+#[cfg(not(all(target_os = "linux", target_env = "")))]
+#[path = "plain/set.rs"]
+mod set;
+mod set_more;
+#[cfg(all(target_os = "linux", target_env = ""))]
+mod start;
+#[cfg(not(all(target_os = "linux", target_env = "")))]
+#[path = "plain/start.rs"]
+mod start;
 #[cfg(all(target_os = "linux", target_env = ""))]
 mod table;
 #[cfg(not(all(target_os = "linux", target_env = "")))]
@@ -48,4 +63,5 @@ pub use entry::{Entry, OccupiedEntry, VacantEntry};
 pub use iter::{IntoIter, Iter, IterMut};
 pub use lookup::Lookup;
 pub use map::IndexMap;
-pub use set::{IndexSet, SetIntoIter, SetIter};
+pub use set::IndexSet;
+pub use set_more::{SetIntoIter, SetIter};

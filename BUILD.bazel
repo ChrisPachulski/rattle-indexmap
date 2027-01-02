@@ -2,6 +2,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "rattle_indexmap",
+    root = "src/rattle.rt",
     # The statics in src/hash.rs need the layouts of std's OnceLock and AtomicU64.
     const_eval = True,
     visibility = ["//visibility:public"],
@@ -11,7 +12,18 @@ rattle_library(
     ],
 )
 
+# The same crate with cargo's root, where any function may do IO. The unit tests make maps with random keys, which takes
+# a system call, and a test in a .rs file can't say so.
+rattle_library(
+    name = "rattle_indexmap.unconfined",
+    const_eval = True,
+    deps = [
+        "@rattle_json//:rattle_json",
+        "@rattle//library/std",
+    ],
+)
+
 rattle_test(
     name = "rattle_indexmap_test",
-    crate = ":rattle_indexmap",
+    crate = ":rattle_indexmap.unconfined",
 )

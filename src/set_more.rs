@@ -1,4 +1,4 @@
-//! The set: a map whose values say nothing.
+//! The rest of the set: what lends, sorts and compares values, and changes many at once.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -8,12 +8,7 @@ use std::slice;
 
 use crate::iter;
 use crate::lookup::Lookup;
-use crate::map::IndexMap;
-
-/// A hash set that iterates in the order its values were first inserted.
-pub struct IndexSet<T> {
-    map: IndexMap<T, ()>,
-}
+pub use crate::set::IndexSet;
 
 /// The values of a set, in order.
 pub struct SetIter<'a, T> {
@@ -25,32 +20,8 @@ pub struct SetIntoIter<T> {
 }
 
 impl<T> IndexSet<T> {
-    pub fn new() -> IndexSet<T> {
-        IndexSet { map: IndexMap::new() }
-    }
-
-    pub fn with_capacity(count: usize) -> IndexSet<T> {
-        IndexSet { map: IndexMap::with_capacity(count) }
-    }
-
     pub fn capacity(&self) -> usize {
         self.map.capacity()
-    }
-
-    pub fn reserve(&mut self, more: usize) {
-        self.map.reserve(more);
-    }
-
-    pub fn len(&self) -> usize {
-        self.map.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
-    }
-
-    pub fn clear(&mut self) {
-        self.map.clear();
     }
 
     pub fn truncate(&mut self, count: usize) {
@@ -59,34 +30,6 @@ impl<T> IndexSet<T> {
 
     pub fn iter(&self) -> SetIter<'_, T> {
         SetIter { entries: self.map.raw.entries.iter() }
-    }
-
-    /// The value at a position in the order.
-    pub fn get_index(&self, index: usize) -> Option<&T> {
-        Some(self.map.get_index(index)?.0)
-    }
-
-    pub fn first(&self) -> Option<&T> {
-        Some(self.map.first()?.0)
-    }
-
-    pub fn last(&self) -> Option<&T> {
-        Some(self.map.last()?.0)
-    }
-
-    /// Removes the last value.
-    pub fn pop(&mut self) -> Option<T> {
-        Some(self.map.pop()?.0)
-    }
-
-    /// Removes the value at a position, and moves those after it up by one.
-    pub fn shift_remove_index(&mut self, index: usize) -> Option<T> {
-        Some(self.map.shift_remove_index(index)?.0)
-    }
-
-    /// Removes the value at a position, and puts the last one in its place.
-    pub fn swap_remove_index(&mut self, index: usize) -> Option<T> {
-        Some(self.map.swap_remove_index(index)?.0)
     }
 
     /// Keeps the values for which `keep` returns true, in order.
@@ -138,20 +81,6 @@ impl<T> IndexSet<T> {
 }
 
 impl<T: Hash + Eq> IndexSet<T> {
-    /// Adds a value at the end. False if the set has it, and then nothing changes.
-    pub fn insert(&mut self, value: T) -> bool {
-        self.insert_full(value).1
-    }
-
-    /// As `insert`, and gives the value's position too.
-    pub fn insert_full(&mut self, value: T) -> (usize, bool) {
-        let (hash, found) = self.map.find(&value);
-        match found {
-            Some(index) => (index, false),
-            None => (self.map.push(hash, value, ()), true),
-        }
-    }
-
     /// Inserts where the value goes in a set that is sorted.
     pub fn insert_sorted(&mut self, value: T) -> (usize, bool)
     where
@@ -192,18 +121,9 @@ impl<T: Hash + Eq> IndexSet<T> {
         self.map.contains_key(value)
     }
 
-    /// The equal value that the set has.
-    pub fn get<Q: Lookup<T>>(&self, value: Q) -> Option<&T> {
-        Some(self.map.get_key_value(value)?.0)
-    }
-
     pub fn get_full<Q: Lookup<T>>(&self, value: Q) -> Option<(usize, &T)> {
         let (index, value, _) = self.map.get_full(value)?;
         Some((index, value))
-    }
-
-    pub fn get_index_of<Q: Lookup<T>>(&self, value: Q) -> Option<usize> {
-        self.map.get_index_of(value)
     }
 
     /// Removes a value, and moves those after it up by one. False if the set lacks it.
@@ -214,16 +134,6 @@ impl<T: Hash + Eq> IndexSet<T> {
     /// Removes a value, and puts the last one in its place. False if the set lacks it.
     pub fn swap_remove<Q: Lookup<T>>(&mut self, value: Q) -> bool {
         self.map.swap_remove(value).is_some()
-    }
-
-    /// As `shift_remove`, and gives the value.
-    pub fn shift_take<Q: Lookup<T>>(&mut self, value: Q) -> Option<T> {
-        Some(self.map.shift_remove_entry(value)?.0)
-    }
-
-    /// As `swap_remove`, and gives the value.
-    pub fn swap_take<Q: Lookup<T>>(&mut self, value: Q) -> Option<T> {
-        Some(self.map.swap_remove_entry(value)?.0)
     }
 
     /// Moves all values of another set into this one.
@@ -264,12 +174,6 @@ impl<T: Hash + Eq> IndexSet<T> {
     }
 }
 
-impl<T> Default for IndexSet<T> {
-    fn default() -> IndexSet<T> {
-        IndexSet::new()
-    }
-}
-
 impl<T: Clone> Clone for IndexSet<T> {
     fn clone(&self) -> IndexSet<T> {
         IndexSet { map: self.map.clone() }
@@ -296,20 +200,6 @@ impl<T: Hash + Eq> Extend<T> for IndexSet<T> {
         for value in values {
             self.insert(value);
         }
-    }
-}
-
-impl<T: Hash + Eq> FromIterator<T> for IndexSet<T> {
-    fn from_iter<I: IntoIterator<Item = T>>(values: I) -> IndexSet<T> {
-        let mut set: IndexSet<T> = IndexSet::new();
-        set.extend(values);
-        set
-    }
-}
-
-impl<T: Hash + Eq, const N: usize> From<[T; N]> for IndexSet<T> {
-    fn from(values: [T; N]) -> IndexSet<T> {
-        values.into_iter().collect()
     }
 }
 

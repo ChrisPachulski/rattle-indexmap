@@ -14,8 +14,10 @@ pub struct IndexMap<K, V> {
 }
 
 impl<K, V> IndexMap<K, V> {
-    pub fn new() -> IndexMap<K, V> {
-        IndexMap { raw: Raw::new(), keys: Keys::new() }
+    /// A map whose hash has these keys in place of random ones. `new` asks the system for some, so code that may do no IO
+    /// needs this one. Whoever can guess the numbers can pick keys that make the map slow.
+    pub fn with_seed(first: u64, second: u64) -> IndexMap<K, V> {
+        IndexMap { raw: Raw::new(), keys: Keys::of(first, second) }
     }
 
     #[inline]
