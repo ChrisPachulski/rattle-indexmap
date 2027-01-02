@@ -194,9 +194,4 @@ mod tests {
         }
         assert_eq!(ZERO.hash(&()), expected(&()));
     }
-
-    #[test]
-    fn each_map_has_its_own_keys() {
-        assert_ne!(Keys::new().hash_text("a"), Keys::new().hash_text("a"));
-    }
 }

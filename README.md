@@ -72,6 +72,7 @@ pub fn first_in(name: u32, size: u64) -> Option<u64>
 
 These need `#[unconfined]` on the function around them, for the same reason: `new`, `with_capacity`, `default`, `collect`, `From` an array and
 reading JSON, each for a map and for a set. Everything else does no IO, `native::IndexMap::with_hasher` included.
+In plain Rattle, `==` between two maps or two sets isn't there, since nothing proves that it is an equivalence.
 
 ## How it works
 
