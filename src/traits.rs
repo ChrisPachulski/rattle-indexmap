@@ -1,4 +1,4 @@
-//! What the map has of the standard library's traits.
+//! What the map has of the standard library's traits. Those that make a map are in `start.rt`.
 
 use std::fmt;
 use std::hash::Hash;
@@ -7,12 +7,6 @@ use std::ops::Index;
 use crate::iter::{IntoIter, Iter, IterMut};
 use crate::lookup::Lookup;
 use crate::map::IndexMap;
-
-impl<K, V> Default for IndexMap<K, V> {
-    fn default() -> IndexMap<K, V> {
-        IndexMap::new()
-    }
-}
 
 impl<K: Clone, V: Clone> Clone for IndexMap<K, V> {
     fn clone(&self) -> IndexMap<K, V> {
@@ -51,20 +45,6 @@ impl<K: Hash + Eq, V> Extend<(K, V)> for IndexMap<K, V> {
         for (key, value) in items {
             self.insert(key, value);
         }
-    }
-}
-
-impl<K: Hash + Eq, V> FromIterator<(K, V)> for IndexMap<K, V> {
-    fn from_iter<I: IntoIterator<Item = (K, V)>>(items: I) -> IndexMap<K, V> {
-        let mut map: IndexMap<K, V> = IndexMap::new();
-        map.extend(items);
-        map
-    }
-}
-
-impl<K: Hash + Eq, V, const N: usize> From<[(K, V); N]> for IndexMap<K, V> {
-    fn from(items: [(K, V); N]) -> IndexMap<K, V> {
-        items.into_iter().collect()
     }
 }
 

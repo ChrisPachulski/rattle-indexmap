@@ -47,6 +47,33 @@ yours needs ones for `rattle` and `rattle_json` too, as in this repository's `MO
 
 With cargo, clone `rattle-json` beside this repository and use `rattle_indexmap = { path = "../rattle-indexmap" }`.
 
+
+### In a program that is proved
+
+A program in plain Rattle can call this library, and its proofs can use the contracts that [Proof status](#proof-status) lists. `IndexMap::new`
+asks the system for random keys for its hash, which is IO. So a function that may do no IO makes its map with `with_seed`, as the one below does.
+Whoever can guess the two numbers can pick keys that make the map slow. The build of [`tests/consumer`](tests/consumer) proves this:
+
+```rattle
+use rattle_indexmap::IndexMap;
+
+/// The first key that goes into a map stays its first, whatever its hash and its `==` are.
+pub fn first_in(name: u32, size: u64) -> Option<u64>
+    ensures { result ≡ Some size }
+{
+    let mut map: IndexMap<u32, u64> = IndexMap::with_seed(7, 11);
+    map.insert(name, size);
+    match map.get_index(0) {
+        Some((_, value)) => Some(*value),
+        None => None,
+    }
+}
+```
+
+These need `#[unconfined]` on the function around them, for the same reason: `new`, `with_capacity`, `default`, `collect`, `From` an array and
+reading JSON, each for a map and for a set. Everything else does no IO, `native::IndexMap::with_hasher` included.
+In plain Rattle, `==` between two maps or two sets isn't there, since nothing proves that it is an equivalence.
+
 ## How it works
 
 The entries are in a list, in order. A table beside it says where in the list a key is. It holds positions and hashes, and never a key.
@@ -113,7 +140,10 @@ assumptions hold (see its docs). A contract sees a map as the list of its pairs,
 | `insert` | Either one entry has the new value, with its old place and key, and the old value is returned. Or the new pair is at the end, `None` is returned, and the rest is as it was. |
 | `shift_remove`, `swap_remove` | The value returned was that of one entry. Only that one is gone, and the others are in order, or the last is in its place. With `None`, nothing changed. |
 | `shift_remove_index`, `swap_remove_index`, `get_index` | The same, for the entry at that position. `None` only if there is none. |
-| `get`, `get_mut` | The value is one of the map's, and only that one can change. |
+| `get`, `get_mut`, `get_full`, `get_key_value` | The value is one of the map's, and only that one can change. `get_full` gives its position. |
+| `insert_full` | As `insert`, and the entry at the position that it gives has the value. |
+| `shift_remove_entry`, `shift_remove_full`, and the same with `swap` | As `shift_remove` and `swap_remove`, with the key and the position |
+| `first`, `last`, `pop`, `clear`, `reserve` | The entry at that end, that `pop` takes the last one and no other, an empty map, the same map |
 | `iter`, `into_iter` | They give the pairs in order, from either end. |
 | `entry`, then `or_insert`, `or_insert_with`, `or_default` | The value of one entry, which alone can change, or a new pair at the end that starts with the value given. |
 
@@ -131,7 +161,10 @@ smaller map on the same entries and table, for Rattle's own `Hash` and `Eq`, who
 These have the premise that std's `HashMap` has: the hasher gives a key the same number each time. That is proved for `FoldState`, Rattle's default.
 It can't be shown for `RandomState`, which says nothing of its numbers. [example/](example/src/lib.rt) proves two small facts from these contracts.
 
-Not proved, beyond the absence of undefined behaviour: `IndexSet`, sorting, `drain`, `retain`, `extend`, `==`, and the other methods in
+**`IndexSet`** has the like for `insert`, `insert_full`, `get`, `get_index`, `first`, `last`, `pop`, `shift_take`, `swap_take`, `shift_remove_index`,
+`swap_remove_index`, `len` and `clear`.
+
+Not proved, beyond the absence of undefined behaviour: the rest of `IndexSet`, sorting, `drain`, `retain`, `extend`, `==`, and the other methods in
 `more.rs` and `traits.rs`, `or_insert_with_key`, `and_modify`, `iter_mut`, the JSON, and that the hash is SipHash. The oracle covers those. No proof says how
 long anything takes.
 
@@ -139,6 +172,8 @@ Cargo builds `src/plain/`, a copy of the `.rt` files without the contracts. A te
 
 ## Limits
 
+- With Rattle, a panic in this library shows no message, as for `map["a"]` with no such key. Rattle shows one only in a crate where any function
+  may do IO. With cargo nothing changes.
 - Lookups take `&str`, a reference to the key, or one to a sized type that the key borrows as. `&[u8]` for a `Vec<u8>` doesn't compile.
   `native::IndexMap` takes only a reference to the key.
 - A map holds fewer than 4,294,967,295 entries, and panics at the next.

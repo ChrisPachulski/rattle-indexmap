@@ -4,34 +4,15 @@ use std::cmp::Ordering;
 use std::hash::Hash;
 use std::ops::{Bound, RangeBounds};
 
-use crate::hash::Keys;
 use crate::iter::IntoIter;
 use crate::lookup::Lookup;
 use crate::map::IndexMap;
 use crate::raw::{Bucket, Raw};
 
 impl<K, V> IndexMap<K, V> {
-    /// A map with room for so many entries.
-    pub fn with_capacity(count: usize) -> IndexMap<K, V> {
-        let mut map = IndexMap {
-            raw: Raw::new(),
-            keys: Keys::new(),
-        };
-        map.reserve(count);
-        map
-    }
-
     /// How many entries there is room for. The table that finds them may grow before.
     pub fn capacity(&self) -> usize {
         self.raw.entries.capacity()
-    }
-
-    pub fn reserve(&mut self, more: usize) {
-        self.raw.reserve(more);
-    }
-
-    pub fn clear(&mut self) {
-        self.raw.clear();
     }
 
     /// Keeps only the first `count` entries.
@@ -68,25 +49,12 @@ impl<K, V> IndexMap<K, V> {
         }
     }
 
-    pub fn first(&self) -> Option<(&K, &V)> {
-        self.get_index(0)
-    }
-
     pub fn first_mut(&mut self) -> Option<(&K, &mut V)> {
         self.get_index_mut(0)
     }
 
-    pub fn last(&self) -> Option<(&K, &V)> {
-        self.get_index(self.len().checked_sub(1)?)
-    }
-
     pub fn last_mut(&mut self) -> Option<(&K, &mut V)> {
         self.get_index_mut(self.len().checked_sub(1)?)
-    }
-
-    /// Removes the last entry.
-    pub fn pop(&mut self) -> Option<(K, V)> {
-        self.swap_remove_index(self.len().checked_sub(1)?)
     }
 
     /// Keeps the entries for which `keep` returns true, in order.
@@ -195,33 +163,10 @@ impl<K, V> IndexMap<K, V> {
 }
 
 impl<K: Hash + Eq, V> IndexMap<K, V> {
-    /// The key that the map has, and its value.
-    pub fn get_key_value<Q: Lookup<K>>(&self, key: Q) -> Option<(&K, &V)> {
-        self.get_index(self.get_index_of(key)?)
-    }
-
-    pub fn get_full<Q: Lookup<K>>(&self, key: Q) -> Option<(usize, &K, &V)> {
-        let index = self.get_index_of(key)?;
-        let (key, value) = self.get_index(index)?;
-        Some((index, key, value))
-    }
-
     pub fn get_full_mut<Q: Lookup<K>>(&mut self, key: Q) -> Option<(usize, &K, &mut V)> {
         let index = self.get_index_of(key)?;
         let (key, value) = self.get_index_mut(index)?;
         Some((index, key, value))
-    }
-
-    /// As `insert`, and gives the key's position too.
-    pub fn insert_full(&mut self, key: K, value: V) -> (usize, Option<V>) {
-        let (hash, found) = self.find(&key);
-        match found {
-            Some(index) => {
-                let old = std::mem::replace(&mut self.raw.entries[index].1, value);
-                (index, Some(old))
-            }
-            None => (self.push(hash, key, value), None),
-        }
     }
 
     /// Inserts where `key` goes in a map whose keys are sorted.
@@ -272,28 +217,6 @@ impl<K: Hash + Eq, V> IndexMap<K, V> {
                 None
             }
         }
-    }
-
-    pub fn shift_remove_entry<Q: Lookup<K>>(&mut self, key: Q) -> Option<(K, V)> {
-        self.shift_remove_index(self.get_index_of(key)?)
-    }
-
-    pub fn swap_remove_entry<Q: Lookup<K>>(&mut self, key: Q) -> Option<(K, V)> {
-        self.swap_remove_index(self.get_index_of(key)?)
-    }
-
-    /// Removes `key`, moves the entries after it up by one, and gives the position that it had.
-    pub fn shift_remove_full<Q: Lookup<K>>(&mut self, key: Q) -> Option<(usize, K, V)> {
-        let index = self.get_index_of(key)?;
-        let (key, value) = self.shift_remove_index(index)?;
-        Some((index, key, value))
-    }
-
-    /// Removes `key`, puts the last entry in its place, and gives the position that it had.
-    pub fn swap_remove_full<Q: Lookup<K>>(&mut self, key: Q) -> Option<(usize, K, V)> {
-        let index = self.get_index_of(key)?;
-        let (key, value) = self.swap_remove_index(index)?;
-        Some((index, key, value))
     }
 
     /// Moves all entries of another map into this one, as `insert` does.

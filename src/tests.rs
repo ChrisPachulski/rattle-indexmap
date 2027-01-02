@@ -226,3 +226,10 @@ fn the_native_map_does_the_same() {
     assert_eq!(map.shift_remove_index(0), Some((71, 2)));
     assert_eq!((map.len(), map.iter().len(), map.get(&7)), (49, 49, None));
 }
+
+/// It is here and not in hash.rs, as random keys take IO, and Rattle's root has the tests of that file.
+#[test]
+fn each_map_has_its_own_keys() {
+    use crate::hash::Keys;
+    assert_ne!(Keys::new().hash_text("a"), Keys::new().hash_text("a"));
+}

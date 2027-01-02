@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# A program in plain Rattle that proves something from the library's contracts.
+rattle_library(
+    name = "consumer",
+    deps = [
+        "//:rattle_indexmap",
+        "@rattle//library/std",
+    ],
+)

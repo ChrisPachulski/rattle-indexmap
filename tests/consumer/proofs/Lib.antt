@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ
+from Rattle.consumer.crate.needs use undo-returns-goal
+from Rattle.rattle_indexmap.specs use Inserts, Pops
+from native.List use lengths
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+same_front : {A : Type 0} (xs ys : List A) (x y : A) → xs ++ [ x ] ≡ ys ++ [ y ] → xs ≡ ys
+same_front [] [] _ _ _ = refl
+same_front [] (_ ∷ _) _ _ same = absurd (grind (lengths, same))
+same_front (_ ∷ _) [] _ _ same = absurd (grind (lengths, same))
+same_front (_ ∷ xs) (_ ∷ ys) x y same =
+    let rest = same_front xs ys x y (grind only same) in
+    grind only (rest, same)
+
+undone : (old between new : List (ℕ × ℕ)) (entry : ℕ × ℕ) (popped : Option (ℕ × ℕ)) → between ≡ old ++ [ entry ]
+    → Pops between new popped
+    → new ≡ old
+undone old _ new entry (some last) added is = same_front new old last entry (sym is ∙ added)
+undone _ _ _ _ none added (empty, _) = absurd (grind (lengths, added, empty))
+
+pub undo-returns {𝓁} : undo-returns-goal {𝓁}
+undo-returns known = elim known.match-insert.branch [
+  | inl way ↦ λ _.
+      let added =
+        subst (Inserts known.args.name known.args.size known.args.map.old known.borrow-insert.new) way.in-None.is
+          known.insert.ensures.value in
+      undone known.args.map.old known.borrow-insert.new known.args.map.new (known.args.name, known.args.size)
+        way.pop.result added way.pop.ensures.value
+  | inr way ↦ λ yes. let no : ⊥ = grind only (way.value-is, yes) in absurd no
+]
