@@ -171,6 +171,8 @@ Cargo builds `src/plain/`, a copy of the `.rt` files without the contracts. A te
 
 ## Limits
 
+- With Rattle, a panic in this library shows no message, as for `map["a"]` with no such key. Rattle shows one only in a crate where any function
+  may do IO. With cargo nothing changes.
 - Lookups take `&str`, a reference to the key, or one to a sized type that the key borrows as. `&[u8]` for a `Vec<u8>` doesn't compile.
   `native::IndexMap` takes only a reference to the key.
 - A map holds fewer than 4,294,967,295 entries, and panics at the next.
